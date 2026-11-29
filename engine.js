@@ -3,7 +3,7 @@
 // pre-trade risk checks, the paper fill simulator and an append-only SHA-256 hash-chained audit log.
 // Paper only: there is no broker connection anywhere in this code. Not investment advice.
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.4.1";
 
 // ------------------------------------------------------------------ SHA-256 (sync, UTF-8)
 const K = new Uint32Array([

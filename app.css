@@ -179,3 +179,13 @@ html, body { overflow-x: hidden; max-width: 100%; }
 .sigchip { font-size: 11px; color: var(--violet); }
 .kvx { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; margin-top: 8px; }
 .kvx > div:nth-child(odd) { color: var(--muted); }
+
+/* sheet header: always visible while the sheet scrolls; Back sits under the left thumb, ✕ top right */
+.modal .box { padding-top: 0; }
+.sheethead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin: 0 -16px 8px; padding: 10px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.sheethead .back { min-height: 44px; padding: 8px 14px; font-weight: 650; color: var(--blue); background: #11324a; border-color: var(--blue); }
+.sheethead .sheettitle { flex: 1; text-align: center; font-weight: 650; color: var(--muted); font-size: 14px; }
+.sheethead .x { min-height: 44px; width: 44px; padding: 0; border-radius: 50%; font-size: 18px; }
+.modal h3:first-of-type { padding-right: 0; }
+.backbig { width: 100%; min-height: 50px; margin-top: 14px; font-weight: 650; background: transparent; }
+body.sheet-open { overflow: hidden; }

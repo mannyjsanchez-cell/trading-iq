@@ -179,7 +179,7 @@ function sourceBars(iid, m) {
    <div class="tablewrap"><table><thead><tr><th>Min</th><th>Start ET</th><th class="r">Volume</th><th class="r">Cum</th><th class="r">Seq</th><th>Received (UTC)</th><th>Source</th></tr></thead><tbody>
    ${d.bars.slice().reverse().map((b) => `<tr><td>${b.minute}</td><td>${b.et}</td><td class="r">${int(b.volume)}</td><td class="r">${int(b.cum)}</td><td class="r">${b.seq}</td><td class="${b.late ? "neg" : ""}">${esc(b.received_at_utc.slice(11, 19))}${b.late ? " late" : ""}</td><td>${esc(b.source)}</td></tr>`).join("")}
    </tbody></table></div>`;
-  $("modal").classList.remove("hidden");
+  openSheet("modal");
 }
 
 // ---------------------------------------------------------------- chart (canvas, touch + mouse)
@@ -388,9 +388,33 @@ $("sub-blotter").addEventListener("click", (e) => {
 });
 
 // ---------------------------------------------------------------- modals, data dialog
-document.querySelectorAll(".modal").forEach((m) => m.addEventListener("click", (e) => { if (e.target === m || e.target.dataset.close !== undefined) m.classList.add("hidden"); }));
+// sheets: Back button, ✕, tapping outside, Escape and the phone's back gesture all close them
+let pendingBack = false, queuedSheet = null;     // a sheet opened while a history.back() is still in flight
+function openSheet(id, replace = false) {
+  const m = $(id); if (!m.classList.contains("hidden")) return;
+  m.classList.remove("hidden"); document.body.classList.add("sheet-open");
+  if (pendingBack) { queuedSheet = id; } else {
+    try { replace && history.state?.tiqSheet ? history.replaceState({ tiqSheet: id }, "") : history.pushState({ tiqSheet: id }, ""); } catch { /* */ }
+  }
+  m.querySelector(".box").scrollTop = 0;
+}
+function hideSheet(id) { $(id).classList.add("hidden"); if (!document.querySelector(".modal:not(.hidden)")) document.body.classList.remove("sheet-open"); }
+function closeSheet(id) {
+  if ($(id).classList.contains("hidden")) return;
+  hideSheet(id);
+  if (id === "welcome") localStorage.setItem("tiq.seen", "1");
+  if (history.state?.tiqSheet === id && !pendingBack) { pendingBack = true; history.back(); }
+}
+window.addEventListener("popstate", () => {
+  if (pendingBack) {
+    pendingBack = false;
+    if (queuedSheet) { const q = queuedSheet; queuedSheet = null; if (!$(q).classList.contains("hidden")) try { history.pushState({ tiqSheet: q }, ""); } catch { /* */ } }
+    return;
+  }
+  document.querySelectorAll(".modal:not(.hidden)").forEach((m) => { if (history.state?.tiqSheet !== m.id) { hideSheet(m.id); if (m.id === "welcome") localStorage.setItem("tiq.seen", "1"); } }); });
+document.querySelectorAll(".modal").forEach((m) => m.addEventListener("click", (e) => { if (e.target === m || e.target.closest("[data-close]")) closeSheet(m.id); }));
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") document.querySelectorAll(".modal").forEach((m) => m.classList.add("hidden"));
+  if (e.key === "Escape") { document.querySelectorAll(".modal:not(.hidden)").forEach((m) => closeSheet(m.id)); return; }
   if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
   if (e.key === " ") { e.preventDefault(); $("btnPlay").click(); }
   if (e.key === "ArrowRight") { e.preventDefault(); $("btnStep").click(); }
@@ -405,7 +429,7 @@ function openData() {
   $("dDate").max = etToday();
   $("dRelay").value = localStorage.getItem(RELAY) || "";
   renderKeyFields(); $("dMsg").textContent = "";
-  $("dataModal").classList.remove("hidden");
+  openSheet("dataModal");
 }
 function renderKeyFields() {
   const p = $("dProvider").value, P = PROVIDERS[p], k = keys.get(p) || {};
@@ -416,7 +440,7 @@ function renderKeyFields() {
 }
 $("dProvider").onchange = () => { localStorage.setItem("tiq.provider", $("dProvider").value); renderKeyFields(); };
 $("btnData").onclick = openData; $("dataBadge").onclick = openData;
-document.querySelectorAll(".choice").forEach((b) => (b.onclick = async () => { $("dataModal").classList.add("hidden"); await loadSynthetic(b.dataset.scn).catch((e) => banner(e.message, true)); }));
+document.querySelectorAll(".choice").forEach((b) => (b.onclick = async () => { closeSheet("dataModal"); await loadSynthetic(b.dataset.scn).catch((e) => banner(e.message, true)); }));
 $("dForget").onclick = () => { keys.forgetAll(); renderKeyFields(); $("dMsg").className = "result ok"; $("dMsg").textContent = "Saved keys removed from this browser."; };
 let abort = null;
 $("dLoad").onclick = async () => {
@@ -433,7 +457,7 @@ $("dLoad").onclick = async () => {
     const sc = await loadMarket({ provider: p, symbols: $("dSymbols").value, date: $("dDate").value, feed: $("dFeed").value,
       relay: relayUrl ? { url: relayUrl } : null, signal: abort.signal,
       progress: (s) => { if (s.wait) $("dMsg").textContent = `Free-plan pacing: waiting ${Math.ceil(s.wait / 1000)} s…`; else $("dMsg").textContent = s.symbol ? `Downloading ${s.symbol} (${s.i + 1} of ${s.n})…` : "Building the replay…"; } });
-    $("dataModal").classList.add("hidden");
+    closeSheet("dataModal");
     start(sc);
     banner(`Real data loaded: ${sc.instruments.length} symbols on ${sc.session_date}. Press Play. For your own use only; quotes and fills are modelled.`);
     setTimeout(() => banner(""), 9000);
@@ -455,11 +479,11 @@ async function historyFor(json) {
   return histCache[json.name];
 }
 function openSignal() {
-  $("dataModal").classList.add("hidden");
+  hideSheet("dataModal");
   if (!$("sCode").value) $("sCode").value = localStorage.getItem(CODEKEY) || "";
   $("sRemember").checked = !!localStorage.getItem(CODEKEY);
   $("sMsg").className = "result"; $("sMsg").textContent = custom ? `Active: ${custom.name} v${custom.version}.` : "The built-in signal is active.";
-  $("signalModal").classList.remove("hidden");
+  openSheet("signalModal", true);
 }
 $("openSignal").onclick = openSignal;
 const fetchText = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error("could not load " + u); return r.text(); };
@@ -467,7 +491,7 @@ $("sExample").onclick = async () => { $("sCode").value = await fetchText("py/exa
 $("sBuiltin").onclick = async () => { $("sCode").value = await fetchText("py/rel_cum_volume.py").then((t) => t.replace("from ..contract import", "from tradingiq.contract import")); };
 $("sFile").onchange = async () => { const f = $("sFile").files[0]; if (!f) return; if (f.size > 200000) { $("sMsg").className = "result bad"; $("sMsg").textContent = "That file is over 200 KB."; return; } $("sCode").value = await f.text(); $("sFile").value = ""; };
 $("sCode").addEventListener("keydown", (e) => { if (e.key === "Tab") { e.preventDefault(); const t = e.target, p = t.selectionStart; t.setRangeText("    ", p, t.selectionEnd, "end"); } });
-$("sReset").onclick = () => { custom = null; $("signalModal").classList.add("hidden"); start(scn); banner("Back to the built-in signal."); setTimeout(() => banner(""), 4000); };
+$("sReset").onclick = () => { custom = null; closeSheet("signalModal"); start(scn); banner("Back to the built-in signal."); setTimeout(() => banner(""), 4000); };
 let running = false;
 async function runCustom(code, auto) {
   if (running || !scn) return;
@@ -477,7 +501,7 @@ async function runCustom(code, auto) {
     const { runPythonSignal } = await import("./pysignal.js");
     const r = await runPythonSignal({ code, scenario: scn, history: await historyFor(scn), onStatus: (t) => say(t) });
     custom = { code, name: r.name, version: r.version };
-    $("signalModal").classList.add("hidden");
+    closeSheet("signalModal");
     start(scn, r.signal);
     say(`Your signal ${r.name} v${r.version} ran on ${r.batches} minutes in ${(r.ms / 1000).toFixed(1)} s${r.errors ? `, with ${r.errors} error minutes (first: ${r.firstError})` : ""}. Press Play.`, r.errors ? "bad" : "ok");
     setTimeout(() => banner(""), r.errors ? 15000 : 7000);
@@ -494,6 +518,6 @@ $("sRun").onclick = () => {
 };
 
 // ---------------------------------------------------------------- boot
-$("welcomeGo").onclick = () => { $("welcome").classList.add("hidden"); localStorage.setItem("tiq.seen", "1"); };
-if (!localStorage.getItem("tiq.seen")) $("welcome").classList.remove("hidden");
+$("welcomeGo").onclick = () => { closeSheet("welcome"); localStorage.setItem("tiq.seen", "1"); };
+if (!localStorage.getItem("tiq.seen")) openSheet("welcome");
 loadSynthetic(new URLSearchParams(location.search).get("scenario") === "reference" ? "reference" : "demo").catch((e) => banner(e.message, true));

@@ -94,10 +94,10 @@
 
 <footer class="foot">Free educational software. Paper trading only: no real orders. Not investment advice. Synthetic data is fictional; real data is fetched in your browser with your own key and never leaves it except to the provider. <a href="https://opensource.org/license/mit" rel="noopener">MIT licence</a>.</footer>
 
-<div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="box"><button class="close" data-close aria-label="Close">×</button><div id="modalBody"></div></div></div>
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="box"><div class="sheethead"><button type="button" class="back" data-close aria-label="Back to the replay">‹ Back</button><span class="sheettitle">Source bars</span><button type="button" class="x" data-close aria-label="Close">✕</button></div><div id="modalBody"></div></div></div>
 
 <div id="dataModal" class="modal hidden" role="dialog" aria-modal="true"><div class="box">
-  <button class="close" data-close aria-label="Close">×</button>
+  <div class="sheethead"><button type="button" class="back" data-close aria-label="Back to the replay">‹ Back</button><span class="sheettitle">Data</span><button type="button" class="x" data-close aria-label="Close">✕</button></div>
   <h3>Choose a trading day to replay</h3>
   <div class="choices">
     <button class="choice" data-scn="demo"><b>Demo day</b><span>49 fictional symbols with a split, a halt, late and corrected bars, a Rule 201 drop. Instant, no key.</span></button>
@@ -122,10 +122,11 @@
     <button id="dForget" class="ghost" type="button">Forget saved keys</button>
     <div id="dMsg" class="result"></div>
   </form>
+  <button type="button" class="backbig" data-close>‹ Back to the replay</button>
 </div></div>
 
 <div id="signalModal" class="modal hidden" role="dialog" aria-modal="true"><div class="box">
-  <button class="close" data-close aria-label="Close">×</button>
+  <div class="sheethead"><button type="button" class="back" data-close aria-label="Back to the replay">‹ Back</button><span class="sheettitle">Your signal</span><button type="button" class="x" data-close aria-label="Close">✕</button></div>
   <h3>Your own Python signal</h3>
   <p class="muted small">Write a signal the same way as for the desktop app (contract v1: a class with <code>name</code>, <code>version</code>, <code>warmup()</code> and <code>on_bar_close()</code> returning <code>SignalOutput</code>). It runs on the replay that is loaded now, with the same alerts, "why" panel, paper ticket and audit log. Python runs inside your browser; your code never leaves this device.</p>
   <form id="sForm" autocomplete="off" onsubmit="return false">
@@ -143,9 +144,10 @@
       <li>The Python runtime (Pyodide, about 12 MB) is downloaded once from cdn.jsdelivr.net and cached. Your code is not uploaded anywhere.</li>
       <li>Only run code you understand.</li></ul></details>
   </form>
+  <button type="button" class="backbig" data-close>‹ Back to the replay</button>
 </div></div>
 
-<div id="welcome" class="modal hidden" role="dialog" aria-modal="true"><div class="box">
+<div id="welcome" class="modal hidden" role="dialog" aria-modal="true"><div class="box"><div class="sheethead"><button type="button" class="back" data-close aria-label="Back to the replay">‹ Skip</button><span class="sheettitle">Welcome</span><button type="button" class="x" data-close aria-label="Close">✕</button></div>
   <h3>Welcome to Trading IQ</h3>
   <ul class="tight">
     <li><b>Paper only.</b> There is no broker connection. Every order is simulated.</li>
