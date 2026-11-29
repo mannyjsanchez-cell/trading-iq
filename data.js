@@ -163,7 +163,7 @@ export function buildScenario(syms, per, date, { lookback = 20, extra = 12, spre
     let mx = -1; for (const s of syms) for (const m of Object.keys(buckets[s][date] || {})) mx = Math.max(mx, +m);
     n = Math.max(1, mx + 1); notes.push(`Today's session so far: ${n} minutes.`);
   }
-  const instruments = [], prior_close = {}, baseline = {}, arrivals = [], quotes = {}, missing = [], short = [];
+  const instruments = [], prior_close = {}, baseline = {}, history = {}, arrivals = [], quotes = {}, missing = [], short = [];
   for (const s of syms) {
     const days = buckets[s];
     if (!days[date]) { missing.push(s); continue; }
@@ -171,6 +171,7 @@ export function buildScenario(syms, per, date, { lookback = 20, extra = 12, spre
     instruments.push({ id: iid, ticker: s, name: s });
     const listed = sessions.filter((d) => days[d]);
     // per-session prefix sums of minute volume (providers already split-adjust)
+    history[iid] = { sessions: listed, vols: listed.map((d) => { const nn = cal.regularMinutes(d), a = []; for (let m = 0; m < nn; m++) a.push(days[d][m] ? Math.round(days[d][m].v) : 0); return a; }), factors: null };
     const prefixes = listed.map((d) => { const nn = cal.regularMinutes(d); let run = 0; const ps = []; for (let m = 0; m < nn; m++) { run += days[d][m] ? Math.round(days[d][m].v) : 0; ps.push(run); } return [d, ps]; });
     const B = { mean: [], min: [], max: [], used: [], sessions: [], split_factors: [] };
     for (let m = 0; m < n; m++) {
@@ -208,5 +209,5 @@ export function buildScenario(syms, per, date, { lookback = 20, extra = 12, spre
   arrivals.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   return { schema: 1, source: "real", bar_source: "provider", name: "market", seed: null, session_date: date, n_minutes: n,
     calendar_version: cal.version, calendar_verified: cal.verified, notes, order_qty: orderQty, instruments, prior_close, halts: {},
-    baseline, arrivals, quotes, data_digest: sha256(canon({ a: arrivals.map((r) => [r[0], r[1], r[2], r[8], r[7]]), c: cal.version })) };
+    baseline, history, arrivals, quotes, data_digest: sha256(canon({ a: arrivals.map((r) => [r[0], r[1], r[2], r[8], r[7]]), c: cal.version })) };
 }

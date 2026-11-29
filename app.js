@@ -27,10 +27,14 @@ async function loadSynthetic(name) {
   start(cache[name]);
   banner("");
 }
-function start(json) {
+let custom = null;          // { code, name, version } when your own Python signal is active
+function start(json, signal = null) {
   stop();
   scn = json;
-  E = new Engine(json, { user: "you" });
+  E = new Engine(json, { user: "you", signal });
+  document.querySelector(".legend").classList.toggle("hidden", !!signal);
+  $("sigName").textContent = signal ? `your signal: ${signal.name} v${signal.version} (Python)` : "relative cumulative volume";
+  if (custom && !signal) queueMicrotask(() => runCustom(custom.code, true));
   sel = null; selAlert = null; ticketDirty = false; cursor = null;
   const real = json.source === "real";
   $("dataBadge").textContent = real ? "REAL DATA" : "SYNTHETIC";
@@ -113,7 +117,7 @@ function renderWatch() {
     const ch = r.last && r.prior_close ? (r.last / r.prior_close - 1) * 100 : null;
     return `<button class="wrow ${r.instrument_id === sel ? "sel" : ""}" data-id="${esc(r.instrument_id)}" data-key="${esc(r.alert_key || "")}">
       <span class="rk">${r.rank ?? ""}</span><span class="tk">${esc(r.ticker)}${tags}<small>${esc(r.name !== r.ticker ? r.name : "")}</small></span>
-      <span class="ratio ${r.score >= 2 ? "hot" : ""}">${r.score !== null ? fmt(r.score, 2) + "×" : "—"}</span>
+      <span class="ratio ${!E.signal.custom && r.score >= 2 ? "hot" : ""}">${r.score !== null ? fmt(r.score, 2) + (E.signal.custom ? "" : "×") : "—"}</span>
       <span class="px">${r.last ? fmt(r.last) : "—"}<br><span class="${ch >= 0 ? "pos" : "neg"}">${ch === null ? "" : (ch >= 0 ? "+" : "") + ch.toFixed(2) + "%"}</span></span></button>`;
   }).join("");
 }
@@ -135,10 +139,23 @@ function renderWhy() {
   const m = a ? a.minute : out.minute_index, status = a ? "OK" : out.status;
   const n = (v, d) => `<button class="num" data-m="${m}">${d === 0 ? int(v) : fmt(v, d)}</button>`;
   let calc;
-  if (status === "OK") calc = `<div class="calc">${n(ex.numerator, 0)} ÷ ${n(ex.denominator, 0)} = <b>${fmt(ex.ratio, 4)}×</b><small>today's volume so far ÷ the usual volume by this time of day (threshold ${fmt(ex.threshold, 1)}×, previous minute ${fmt(ex.prev_ratio, 4)})</small></div>`;
+  const builtin = !E.signal.custom;
+  if (status === "OK" && builtin) calc = `<div class="calc">${n(ex.numerator, 0)} ÷ ${n(ex.denominator, 0)} = <b>${fmt(ex.ratio, 4)}×</b><small>today's volume so far ÷ the usual volume by this time of day (threshold ${fmt(ex.threshold, 1)}×, previous minute ${fmt(ex.prev_ratio, 4)})</small></div>`;
+  else if (status === "OK") calc = `<div class="calc">score <b>${fmt(a ? a.ratio : out.score, 4)}</b><small>${esc(ex.formula || "")}</small></div>`;
   else { const row = E.watchlist().find((r) => r.instrument_id === sel); calc = `<div class="calc"><span class="st ${status}">${status}</span><small>${esc(row?.reason || "")}</small></div>`; }
   const head = a ? `<b>⚑ Alert on ${esc(a.ticker)}</b> at bar end ${esc(a.minute_et)} ET` : `<b>${esc(tk)}</b> latest bar, ending ${esc(ex.minute_et || "—")} ET`;
   const digest = a ? a.inputs_digest : out.inputs_digest;
+  if (!builtin) {
+    const skip = new Set(["source_bars"]);
+    const rows = Object.entries(ex).filter(([k]) => !skip.has(k)).map(([k, v]) => `<div>${esc(k)}</div><div>${typeof v === "number" ? fmt(v, Math.abs(v) >= 1000 ? 0 : 4) : esc(typeof v === "object" ? JSON.stringify(v) : v)}</div>`).join("");
+    $("why").innerHTML = `<div>${head}</div>${calc}<div class="kv"><div>Signal</div><div>${esc(E.signal.name)} v${esc(E.signal.version)} <span class="sigchip">your Python</span></div>
+      <div>Source bars</div><div><button class="num" data-m="${m}">minutes 0–${m} (${et(0)}–${et(m + 1)} ET)</button></div>
+      <div>Inputs digest</div><div class="mono">${esc(String(digest || "").slice(0, 24))}</div>
+      ${a && a.suggested_order ? `<div>Suggested</div><div>${esc(a.suggested_order.side)} ${a.suggested_order.qty} ${esc(a.suggested_order.order_type)} ${fmt(a.suggested_order.limit_price ?? a.suggested_order.stop_price)} <button class="num" data-ticket="1">open ticket</button></div>` : ""}
+      ${a && !a.prefill_allowed ? `<div>One-click order</div><div class="neg">disabled${a.late_data ? ": late data" : ""}</div>` : ""}</div>
+      <h3 style="font-size:13px;margin:10px 0 4px">Explanation from your signal</h3><div class="kvx">${rows || "<div>—</div><div>(empty)</div>"}</div>`;
+    return;
+  }
   $("why").innerHTML = `<div>${head}</div>${calc}<div class="kv">
     <div>Baseline</div><div>${ex.sessions_used ?? "—"} of ${ex.sessions_required ?? 20} prior sessions${ex.baseline_sessions?.length ? ` (${esc(ex.baseline_sessions[0])} to ${esc(ex.baseline_sessions[ex.baseline_sessions.length - 1])})` : ""}</div>
     <div>Split adjusted</div><div>${ex.split_adjusted ? "yes, factors " + esc(ex.split_factors.join(", ")) : scn.source === "real" ? "by the provider" : "none needed"}</div>
@@ -202,6 +219,7 @@ function drawChart() {
     ctx.beginPath(); ctx.moveTo(x(b.m), yP(b.h)); ctx.lineTo(x(b.m), yP(b.l)); ctx.stroke();
     const y1 = yP(Math.max(b.o, b.c)), y2 = yP(Math.min(b.o, b.c)); ctx.fillRect(x(b.m) - bw / 2, y1, bw, Math.max(1, y2 - y1));
   }
+  if (E.signal.custom) { drawScore(ctx, I, a, x, yV0, hV, L, Wd, R); return; }
   const ser = I.series.filter((r) => r[2] !== null);
   let vmax = 1; for (const r of ser) vmax = Math.max(vmax, r[2], r[3] || 0); for (const b of I.band) vmax = Math.max(vmax, b[2]); vmax *= 1.08;
   const yV = (v) => yV0 + hV * (1 - v / vmax);
@@ -228,6 +246,21 @@ function drawChart() {
     const tw = Math.max(ctx.measureText(l1).width, ctx.measureText(l2).width) + 12, tx = Math.min(Math.max(L, x(cursor) - tw / 2), Wd - R - tw);
     ctx.fillStyle = "rgba(13,17,23,.92)"; ctx.fillRect(tx, T, tw, l2 ? 34 : 18); ctx.fillStyle = "#d7dee8"; ctx.fillText(l1, tx + 6, T + 13); if (l2) ctx.fillText(l2, tx + 6, T + 29);
   }
+}
+function drawScore(ctx, I, a, x, y0, h, L, Wd, R) {
+  const ser = I.series.filter((r) => r[1] !== null && Number.isFinite(r[1]));
+  let lo = 0, hi = 1; for (const r of ser) { lo = Math.min(lo, r[1]); hi = Math.max(hi, r[1]); }
+  const th = a && a.explanation && typeof a.explanation.threshold === "number" ? a.explanation.threshold : null;
+  if (th !== null) hi = Math.max(hi, th);
+  const pad = (hi - lo) * 0.08 || 0.1; lo -= pad; hi += pad;
+  const y = (v) => y0 + h * (1 - (v - lo) / (hi - lo));
+  ctx.fillStyle = "#8392a6";
+  for (let i = 0; i <= 2; i++) { const v = lo + (hi - lo) * i / 2; ctx.strokeStyle = "#1e2835"; ctx.beginPath(); ctx.moveTo(L, y(v)); ctx.lineTo(Wd - R, y(v)); ctx.stroke(); ctx.fillText(v.toFixed(2), 2, y(v) + 4); }
+  if (th !== null) { ctx.strokeStyle = "#f2b84b"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(L, y(th)); ctx.lineTo(Wd - R, y(th)); ctx.stroke(); ctx.setLineDash([]); }
+  ctx.strokeStyle = "#b18cff"; ctx.lineWidth = 2; ctx.beginPath(); let st = false;
+  for (const r of ser) { st ? ctx.lineTo(x(r[0]), y(r[1])) : ctx.moveTo(x(r[0]), y(r[1])); st = true; } ctx.stroke(); ctx.lineWidth = 1;
+  ctx.fillStyle = "#aeb9c8"; ctx.fillText(`your signal's score${th !== null ? " (gold: threshold)" : ""}`, L + 4, y0 - 6);
+  if (a && a.instrument_id === sel) { ctx.strokeStyle = "#ff6b6b"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x(a.minute), 8); ctx.lineTo(x(a.minute), y0 + h); ctx.stroke(); ctx.lineWidth = 1; ctx.fillStyle = "#ff6b6b"; ctx.fillText(`⚑ ${a.minute_et}`, Math.min(x(a.minute) + 4, Wd - 60), 20); }
 }
 function cursorFrom(ev) {
   const r = cv.getBoundingClientRect(), px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
@@ -407,6 +440,57 @@ $("dLoad").onclick = async () => {
   } catch (e) {
     $("dMsg").className = "result bad"; $("dMsg").textContent = e instanceof DataError ? e.message : "Something went wrong: " + e.message;
   } finally { abort = null; $("dLoad").textContent = "Download and replay"; }
+};
+
+// ---------------------------------------------------------------- your own Python signal
+const CODEKEY = "tiq.signal.code.v1";
+const histCache = {};
+async function historyFor(json) {
+  if (json.history) return json.history;
+  if (!histCache[json.name]) {
+    const r = await fetch(`data/${json.name}_history.json`, { cache: "force-cache" });
+    if (!r.ok) throw new Error("could not load the history for this replay");
+    histCache[json.name] = (await r.json()).instruments;
+  }
+  return histCache[json.name];
+}
+function openSignal() {
+  $("dataModal").classList.add("hidden");
+  if (!$("sCode").value) $("sCode").value = localStorage.getItem(CODEKEY) || "";
+  $("sRemember").checked = !!localStorage.getItem(CODEKEY);
+  $("sMsg").className = "result"; $("sMsg").textContent = custom ? `Active: ${custom.name} v${custom.version}.` : "The built-in signal is active.";
+  $("signalModal").classList.remove("hidden");
+}
+$("openSignal").onclick = openSignal;
+const fetchText = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error("could not load " + u); return r.text(); };
+$("sExample").onclick = async () => { $("sCode").value = await fetchText("py/example_signal.py"); };
+$("sBuiltin").onclick = async () => { $("sCode").value = await fetchText("py/rel_cum_volume.py").then((t) => t.replace("from ..contract import", "from tradingiq.contract import")); };
+$("sFile").onchange = async () => { const f = $("sFile").files[0]; if (!f) return; if (f.size > 200000) { $("sMsg").className = "result bad"; $("sMsg").textContent = "That file is over 200 KB."; return; } $("sCode").value = await f.text(); $("sFile").value = ""; };
+$("sCode").addEventListener("keydown", (e) => { if (e.key === "Tab") { e.preventDefault(); const t = e.target, p = t.selectionStart; t.setRangeText("    ", p, t.selectionEnd, "end"); } });
+$("sReset").onclick = () => { custom = null; $("signalModal").classList.add("hidden"); start(scn); banner("Back to the built-in signal."); setTimeout(() => banner(""), 4000); };
+let running = false;
+async function runCustom(code, auto) {
+  if (running || !scn) return;
+  running = true; $("sRun").disabled = true;
+  const say = (t, cls = "") => { $("sMsg").className = "result " + cls; $("sMsg").textContent = t; if (auto || $("signalModal").classList.contains("hidden")) banner(t, cls === "bad"); };
+  try {
+    const { runPythonSignal } = await import("./pysignal.js");
+    const r = await runPythonSignal({ code, scenario: scn, history: await historyFor(scn), onStatus: (t) => say(t) });
+    custom = { code, name: r.name, version: r.version };
+    $("signalModal").classList.add("hidden");
+    start(scn, r.signal);
+    say(`Your signal ${r.name} v${r.version} ran on ${r.batches} minutes in ${(r.ms / 1000).toFixed(1)} s${r.errors ? `, with ${r.errors} error minutes (first: ${r.firstError})` : ""}. Press Play.`, r.errors ? "bad" : "ok");
+    setTimeout(() => banner(""), r.errors ? 15000 : 7000);
+  } catch (e) {
+    custom = auto ? null : custom;
+    say("Your signal could not run: " + e.message + (auto ? " Back to the built-in signal." : ""), "bad");
+  } finally { running = false; $("sRun").disabled = false; }
+}
+$("sRun").onclick = () => {
+  const code = $("sCode").value;
+  if (!code.trim()) { $("sMsg").className = "result bad"; $("sMsg").textContent = "Paste or open a signal first, or tap Example."; return; }
+  if ($("sRemember").checked) localStorage.setItem(CODEKEY, code); else localStorage.removeItem(CODEKEY);
+  runCustom(code, false);
 };
 
 // ---------------------------------------------------------------- boot

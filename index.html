@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
 <meta name="description" content="Trading IQ: a free paper-trading workspace that explains every alert. Replay a synthetic day or real prices with your own data key. Paper only, not investment advice.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://data.alpaca.markets https://api.massive.com https://api.polygon.io https://*.workers.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net https://data.alpaca.markets https://api.massive.com https://api.polygon.io https://*.workers.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Trading IQ · free paper-trading workspace</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -39,7 +39,7 @@
   <section id="v-watch" class="panel view on">
     <h2>Alerts <small id="alertCount"></small></h2>
     <div id="alerts" class="alerts"></div>
-    <h2>Ranked watchlist <small>relative cumulative volume</small></h2>
+    <h2>Ranked watchlist <small id="sigName">relative cumulative volume</small></h2>
     <div id="watch" class="list"></div>
   </section>
 
@@ -102,6 +102,7 @@
   <div class="choices">
     <button class="choice" data-scn="demo"><b>Demo day</b><span>49 fictional symbols with a split, a halt, late and corrected bars, a Rule 201 drop. Instant, no key.</span></button>
     <button class="choice" data-scn="reference"><b>Blueprint check</b><span>The four-symbol worked example. Shows the exact numbers from the blueprint.</span></button>
+    <button class="choice" id="openSignal"><b>Your own Python signal</b><span id="sigChoice">Paste or upload a signal file and run it on the day you pick. It stays on this device.</span></button>
   </div>
   <h3>Or real prices, with your own free key</h3>
   <p class="muted small">Trading IQ ships no market data. Your browser downloads 1-minute bars straight from your provider with your key. Keys and data stay on this device; the site has no server. Quotes and fills are modelled. Paper only.</p>
@@ -120,6 +121,27 @@
     <button id="dLoad" class="approve" type="button">Download and replay</button>
     <button id="dForget" class="ghost" type="button">Forget saved keys</button>
     <div id="dMsg" class="result"></div>
+  </form>
+</div></div>
+
+<div id="signalModal" class="modal hidden" role="dialog" aria-modal="true"><div class="box">
+  <button class="close" data-close aria-label="Close">×</button>
+  <h3>Your own Python signal</h3>
+  <p class="muted small">Write a signal the same way as for the desktop app (contract v1: a class with <code>name</code>, <code>version</code>, <code>warmup()</code> and <code>on_bar_close()</code> returning <code>SignalOutput</code>). It runs on the replay that is loaded now, with the same alerts, "why" panel, paper ticket and audit log. Python runs inside your browser; your code never leaves this device.</p>
+  <form id="sForm" autocomplete="off" onsubmit="return false">
+    <div class="bar"><label class="ghost button filebtn">Open .py file<input id="sFile" type="file" accept=".py,text/x-python,text/plain" hidden></label><button id="sExample" type="button" class="ghost">Example</button><button id="sBuiltin" type="button" class="ghost">Built-in in Python</button></div>
+    <textarea id="sCode" rows="14" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" placeholder="from tradingiq.contract import OrderIntent, Requirements, SignalOutput&#10;&#10;class MySignal:&#10;    name = &quot;my_signal&quot;&#10;    ..."></textarea>
+    <label class="inline"><input type="checkbox" id="sRemember"> remember my code on this device</label>
+    <button id="sRun" type="button" class="approve">Run my signal on this replay</button>
+    <button id="sReset" type="button" class="ghost">Use the built-in signal</button>
+    <div id="sMsg" class="result"></div>
+    <details><summary>Rules and safety</summary><ul class="tight small">
+      <li>Standard library only. <code>from tradingiq.contract import ...</code> works as on the desktop.</li>
+      <li>Each minute gets 500 ms. Slower, or an exception, makes that minute ERROR; 3 in a row disable the signal. Paper orders are never touched.</li>
+      <li>Code that hangs for 15 s is stopped.</li>
+      <li>It runs in an isolated worker with no access to the page, your keys or the network.</li>
+      <li>The Python runtime (Pyodide, about 12 MB) is downloaded once from cdn.jsdelivr.net and cached. Your code is not uploaded anywhere.</li>
+      <li>Only run code you understand.</li></ul></details>
   </form>
 </div></div>
 

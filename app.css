@@ -172,3 +172,10 @@ html, body { overflow-x: hidden; max-width: 100%; }
   .kill { padding: 6px 8px; }
 }
 .two > label, #ticket label > * { min-width: 0; width: 100%; }
+
+#sCode { width: 100%; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--text); background: #0b1016; border: 1px solid #2a3647; border-radius: 10px; padding: 10px; min-height: 260px; resize: vertical; tab-size: 4; white-space: pre; overflow: auto; }
+#sForm { display: flex; flex-direction: column; gap: 10px; }
+.filebtn { display: inline-flex; align-items: center; border: 1px solid #2a3647; border-radius: 10px; padding: 8px 12px; min-height: 40px; cursor: pointer; color: var(--text); font-size: 15px; }
+.sigchip { font-size: 11px; color: var(--violet); }
+.kvx { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; margin-top: 8px; }
+.kvx > div:nth-child(odd) { color: var(--muted); }

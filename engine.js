@@ -3,7 +3,7 @@
 // pre-trade risk checks, the paper fill simulator and an append-only SHA-256 hash-chained audit log.
 // Paper only: there is no broker connection anywhere in this code. Not investment advice.
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 
 // ------------------------------------------------------------------ SHA-256 (sync, UTF-8)
 const K = new Uint32Array([
@@ -476,7 +476,7 @@ export const STATUS_REASON = {
 };
 
 export class Engine {
-  constructor(scenarioJson, { user = "you", limits, sim, budgetMs = 200, scripted = {}, signalParams = {} } = {}) {
+  constructor(scenarioJson, { user = "you", limits, sim, budgetMs = 200, scripted = {}, signalParams = {}, signal = null } = {}) {
     this.sc = scenarioJson.arrivals instanceof Map ? scenarioJson : loadScenario(scenarioJson);
     const sc = this.sc;
     this.user = user;
@@ -485,7 +485,7 @@ export class Engine {
     this.audit = new AuditLog();
     this.universe = sc.ids;
     this.tickers = sc.tickers;
-    this.signal = new RelCumVolume({ order_qty: sc.order_qty || 100, ...signalParams });
+    this.signal = signal || new RelCumVolume({ order_qty: sc.order_qty || 100, ...signalParams });
     this.norm = new Normalizer(this.universe, sc.session_date, sc.halts, this.audit);
     this.runner = new SignalRunner(this.signal, sc, budgetMs, this.audit);
     this.oms = new PaperOMS(this.sim, this.audit, this.tickers);
@@ -496,7 +496,7 @@ export class Engine {
     this.inputs = [];                                        // every human input, for export / replay
     this.audit.append("RUN_START", { app_version: VERSION, mode: "PAPER", runtime: "browser", scenario: sc.name, seed: sc.seed ?? null,
       session_date: sc.session_date, calendar_version: sc.calendar_version || cal.version, calendar_verified: !!sc.calendar_verified,
-      data_digest: sc.data_digest || null, source: sc.source, signal: this.signal.name, signal_version: this.signal.version,
+      data_digest: sc.data_digest || null, source: sc.source, signal: this.signal.name, signal_version: this.signal.version, signal_code_hash: this.signal.codeHash || null, signal_runtime: this.signal.custom ? "python (pyodide, in-browser)" : "javascript (built-in)",
       risk_limits: this.limits, sim_params: this.sim, universe_size: this.universe.length, market: sc.market || null }, -1, "run_start");
     this.applyInputs(-1);
   }
@@ -654,7 +654,7 @@ export class Engine {
   }
   ranked() {
     const stale = this.norm.staleIds();
-    return Object.values(this.latest).filter((o) => o.status === "OK" && !stale.has(o.instrument_id))
+    return Object.values(this.latest).filter((o) => o.status === "OK" && typeof o.score === "number" && Number.isFinite(o.score) && !stale.has(o.instrument_id))
       .sort((a, b) => b.score - a.score || (this.tickers[a.instrument_id] < this.tickers[b.instrument_id] ? -1 : 1));
   }
   watchlist() {
