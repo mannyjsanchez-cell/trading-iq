@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="description" content="Trading IQ: a free paper-trading workspace that explains every alert. Replay a synthetic day or real prices with your own data key. Paper only, not investment advice.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://data.alpaca.markets https://api.massive.com https://api.polygon.io https://*.workers.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Trading IQ · free paper-trading workspace</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top">
+  <div class="row1">
+    <div class="brand">Trading <b>IQ</b></div>
+    <span class="badge paper" title="No broker connection exists in this site">PAPER</span>
+    <button id="dataBadge" class="badge synth" title="Change data">SYNTHETIC</button>
+    <span class="spacer"></span>
+    <div class="clock"><b id="clockEt">--:--</b> <small>ET</small></div>
+    <button id="btnKill" class="kill" title="Cancel all open paper orders and block new ones">KILL</button>
+  </div>
+  <div class="row2">
+    <button id="btnPlay" class="play">▶ Play</button>
+    <button id="btnStep" title="Advance one minute">+1m</button>
+    <select id="speed" title="Replay speed"><option value="1">1×</option><option value="4" selected>4×</option><option value="15">15×</option><option value="60">60×</option></select>
+    <button id="btnEnd" title="Run to the close">End ⏭</button>
+    <span class="spacer"></span>
+    <span id="feed" class="feed">feed --</span>
+    <button id="btnData" class="ghost">Data…</button>
+  </div>
+  <div id="progress"><div></div></div>
+</header>
+<div id="banner" class="banner hidden"></div>
+
+<main id="grid">
+  <section id="v-watch" class="panel view on">
+    <h2>Alerts <small id="alertCount"></small></h2>
+    <div id="alerts" class="alerts"></div>
+    <h2>Ranked watchlist <small>relative cumulative volume</small></h2>
+    <div id="watch" class="list"></div>
+  </section>
+
+  <section id="v-chart" class="panel view">
+    <h2><span id="chartTitle">Chart</span> <small id="chartSub"></small></h2>
+    <div class="chartwrap"><canvas id="chart" aria-label="Price and cumulative volume chart"></canvas></div>
+    <div class="legend"><i class="lg l-today"></i>today cum vol <i class="lg l-base"></i>20-session baseline <i class="lg l-band"></i>range <i class="lg l-alert"></i>alert</div>
+    <h2>Why it triggered <small>tap a number to see its source bars</small></h2>
+    <div id="why" class="why"><p class="muted">Pick a symbol or an alert.</p></div>
+  </section>
+
+  <section id="v-ticket" class="panel view">
+    <h2>Paper ticket <small>every order needs your approval</small></h2>
+    <form id="ticket" autocomplete="off" onsubmit="return false">
+      <label>Symbol<select id="tSym"></select></label>
+      <div class="seg" id="tSide"><button type="button" data-v="BUY" class="on">Buy</button><button type="button" data-v="SELL">Sell</button><button type="button" data-v="SELL_SHORT">Short</button></div>
+      <div class="two">
+        <label>Quantity<input id="tQty" type="number" inputmode="numeric" min="1" step="1" value="100"></label>
+        <label>Type<select id="tType"><option value="LMT">Limit</option><option value="MKT">Market</option><option value="STP">Stop</option></select></label>
+      </div>
+      <label id="tPxWrap"><span id="tPxLabel">Limit price</span><input id="tPx" type="number" inputmode="decimal" step="0.01"></label>
+      <div id="tQuote" class="quote"></div>
+      <div id="tChecks" class="checks"></div>
+      <button id="tApprove" type="button" class="approve">Approve paper order</button>
+      <button id="tDismiss" type="button" class="ghost hidden">Dismiss alert</button>
+      <div id="tResult" class="result"></div>
+      <p class="fine">Simulated fills: far touch + slippage, capped at displayed size. Fees shown per fill. No real orders are ever sent.</p>
+    </form>
+  </section>
+
+  <section id="v-orders" class="panel view">
+    <nav class="subtabs" id="subtabs">
+      <button data-sub="blotter" class="on">Orders</button><button data-sub="positions">Positions</button><button data-sub="audit">Audit log</button><button data-sub="about">About</button>
+    </nav>
+    <div id="sub-blotter" class="sub"></div>
+    <div id="sub-positions" class="sub hidden"></div>
+    <div id="sub-audit" class="sub hidden">
+      <div class="bar"><span id="auditHead" class="muted mono"></span><span class="spacer"></span><button id="btnVerify" class="ghost">Verify chain</button><button id="btnDownload" class="ghost">Download</button></div>
+      <label class="inline"><input type="checkbox" id="auditFeed"> feed events only</label>
+      <div id="auditList"></div>
+    </div>
+    <div id="sub-about" class="sub hidden"></div>
+  </section>
+</main>
+
+<nav id="tabs" aria-label="Views">
+  <button data-v="watch" class="on"><span class="ico">≡</span>Watch</button>
+  <button data-v="chart"><span class="ico">∿</span>Chart</button>
+  <button data-v="ticket"><span class="ico">✎</span>Ticket</button>
+  <button data-v="orders"><span class="ico">☰</span>Orders<b id="ordBadge" class="dot hidden"></b></button>
+</nav>
+
+<footer class="foot">Free educational software. Paper trading only: no real orders. Not investment advice. Synthetic data is fictional; real data is fetched in your browser with your own key and never leaves it except to the provider. <a href="https://opensource.org/license/mit" rel="noopener">MIT licence</a>.</footer>
+
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="box"><button class="close" data-close aria-label="Close">×</button><div id="modalBody"></div></div></div>
+
+<div id="dataModal" class="modal hidden" role="dialog" aria-modal="true"><div class="box">
+  <button class="close" data-close aria-label="Close">×</button>
+  <h3>Choose a trading day to replay</h3>
+  <div class="choices">
+    <button class="choice" data-scn="demo"><b>Demo day</b><span>49 fictional symbols with a split, a halt, late and corrected bars, a Rule 201 drop. Instant, no key.</span></button>
+    <button class="choice" data-scn="reference"><b>Blueprint check</b><span>The four-symbol worked example. Shows the exact numbers from the blueprint.</span></button>
+  </div>
+  <h3>Or real prices, with your own free key</h3>
+  <p class="muted small">Trading IQ ships no market data. Your browser downloads 1-minute bars straight from your provider with your key. Keys and data stay on this device; the site has no server. Quotes and fills are modelled. Paper only.</p>
+  <form id="dForm" autocomplete="off" onsubmit="return false">
+    <label>Provider<select id="dProvider"></select></label>
+    <p id="dNote" class="muted small"></p>
+    <div id="dKeys"></div>
+    <label class="inline"><input type="checkbox" id="dRemember"> remember my key on this device</label>
+    <label>Symbols<input id="dSymbols" type="text" autocapitalize="characters" spellcheck="false" placeholder="AAPL MSFT NVDA SPY" value="AAPL MSFT NVDA AMD TSLA SPY"></label>
+    <label>Trading day<input id="dDate" type="date"></label>
+    <details><summary>Advanced</summary>
+      <label id="dFeedWrap">Alpaca feed<select id="dFeed"><option value="sip">All exchanges (SIP)</option><option value="iex">IEX only</option></select></label>
+      <label>Relay URL (optional)<input id="dRelay" type="url" inputmode="url" placeholder="https://tiq-relay.you.workers.dev"></label>
+      <p class="muted small">Only if your browser blocks the direct call. Deploy your own relay from the project's <code>relay/</code> folder: a relay sees your key, so never use someone else's.</p>
+    </details>
+    <button id="dLoad" class="approve" type="button">Download and replay</button>
+    <button id="dForget" class="ghost" type="button">Forget saved keys</button>
+    <div id="dMsg" class="result"></div>
+  </form>
+</div></div>
+
+<div id="welcome" class="modal hidden" role="dialog" aria-modal="true"><div class="box">
+  <h3>Welcome to Trading IQ</h3>
+  <ul class="tight">
+    <li><b>Paper only.</b> There is no broker connection. Every order is simulated.</li>
+    <li><b>It explains itself.</b> Each alert shows the numbers behind it and the bars they came from.</li>
+    <li><b>Not investment advice.</b> The signal is an example for learning and testing.</li>
+  </ul>
+  <p class="muted small">Start with the demo day, then try real prices with a free Alpaca or Massive key.</p>
+  <button id="welcomeGo" class="approve">Start the demo day</button>
+</div></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
