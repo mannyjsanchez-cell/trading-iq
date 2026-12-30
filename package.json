@@ -1,0 +1,9 @@
+{
+  "name": "trading-iq-reliability",
+  "private": true,
+  "version": "0.5.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/reliability.test.js"
+  }
+}

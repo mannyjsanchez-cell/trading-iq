@@ -10,6 +10,9 @@
 <title>Trading IQ · free paper-trading workspace</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -98,14 +101,16 @@
 
 <div id="dataModal" class="modal hidden" role="dialog" aria-modal="true"><div class="box">
   <div class="sheethead"><button type="button" class="back" data-close aria-label="Back to the replay">‹ Back</button><span class="sheettitle">Data</span><button type="button" class="x" data-close aria-label="Close">✕</button></div>
+  <h3>Install Trading IQ</h3><button id="installApp" class="choice" type="button"><b>Install on this device</b><span>From this website — no app store required.</span></button><div id="installStatus" class="muted small" role="status"></div>
+  <h3>Session recovery</h3><p id="recoveryStatus" class="muted small" role="status">Checking synthetic session…</p><label class="inline"><input type="checkbox" id="keepSession"> Keep synthetic session after closing the app</label><div class="bar"><button type="button" id="exportSession" class="ghost">Export session</button><label class="ghost button filebtn">Import session<input id="importSession" type="file" accept=".json,application/json" hidden></label><button type="button" id="resetSession" class="ghost">Reset session</button></div>
   <h3>Choose a trading day to replay</h3>
   <div class="choices">
     <button class="choice" data-scn="demo"><b>Demo day</b><span>49 fictional symbols with a split, a halt, late and corrected bars, a Rule 201 drop. Instant, no key.</span></button>
     <button class="choice" data-scn="reference"><b>Blueprint check</b><span>The four-symbol worked example. Shows the exact numbers from the blueprint.</span></button>
-    <button class="choice" id="openSignal"><b>Your own Python signal</b><span id="sigChoice">Paste or upload a signal file and run it on the day you pick. It stays on this device.</span></button>
+    <button class="choice" id="openSignal"><b>Your own Python signal</b><span id="sigChoice">Paste or upload trusted strategy code. Synthetic replay only until isolation is independently certified.</span></button>
   </div>
   <h3>Or real prices, with your own free key</h3>
-  <p class="muted small">Trading IQ ships no market data. Your browser downloads 1-minute bars straight from your provider with your key. Keys and data stay on this device; the site has no server. Quotes and fills are modelled. Paper only.</p>
+  <p class="muted small">Trading IQ ships no market data. Your browser downloads closed one-minute historical bars with your key. Real-data sessions are not persisted or used by custom Python; market data is not licensed by Trading IQ. Quotes and fills are modelled. Paper only.</p>
   <form id="dForm" autocomplete="off" onsubmit="return false">
     <label>Provider<select id="dProvider"></select></label>
     <p id="dNote" class="muted small"></p>
@@ -137,11 +142,11 @@
     <button id="sReset" type="button" class="ghost">Use the built-in signal</button>
     <div id="sMsg" class="result"></div>
     <details><summary>Rules and safety</summary><ul class="tight small">
-      <li>Standard library only. <code>from tradingiq.contract import ...</code> works as on the desktop.</li>
+      <li>Restricted Python language: contract types, selected math/hash functions and basic data operations. Only synthetic data is accepted.</li>
       <li>Each minute gets 500 ms. Slower, or an exception, makes that minute ERROR; 3 in a row disable the signal. Paper orders are never touched.</li>
       <li>Code that hangs for 15 s is stopped.</li>
-      <li>It runs in an isolated worker with no access to the page, your keys or the network.</li>
-      <li>The Python runtime (Pyodide, about 12 MB) is downloaded once from cdn.jsdelivr.net and cached. Your code is not uploaded anywhere.</li>
+      <li>A fresh worker and restricted source policy reduce risk; this is not a certified arbitrary-code sandbox. Never paste untrusted code or secrets.</li>
+      <li>The Python runtime (Pyodide, about 12 MB) is downloaded once from cdn.jsdelivr.net and cached. Code is processed locally; network and credential isolation remain subject to independent testing.</li>
       <li>Only run code you understand.</li></ul></details>
   </form>
   <button type="button" class="backbig" data-close>‹ Back to the replay</button>
@@ -154,7 +159,7 @@
     <li><b>It explains itself.</b> Each alert shows the numbers behind it and the bars they came from.</li>
     <li><b>Not investment advice.</b> The signal is an example for learning and testing.</li>
   </ul>
-  <p class="muted small">Start with the demo day, then try real prices with a free Alpaca or Massive key.</p>
+  <p class="muted small">Start with the demo day. Install from Data → Install on this device. No app store required.</p>
   <button id="welcomeGo" class="approve">Start the demo day</button>
 </div></div>
 

@@ -8,6 +8,7 @@ import json
 import time
 import traceback
 import types
+from tiq_policy import validate_source, strategy_globals
 
 from tradingiq.contract import BarEvent, Context, SignalOutput
 
@@ -55,8 +56,9 @@ def load(code, params_json, history_json, universe_json, session_date):
     """Compile the user's file and run warmup(). Returns JSON {ok, name, version} or {ok: False, error}."""
     global _sig, _state, _hist
     try:
+        validate_source(code)
         mod = types.ModuleType("my_signal")
-        mod.__file__ = "my_signal.py"
+        mod.__dict__.update(strategy_globals())
         exec(compile(code, "my_signal.py", "exec"), mod.__dict__)
         params = json.loads(params_json)
         if "create" in mod.__dict__:
@@ -73,6 +75,7 @@ def load(code, params_json, history_json, universe_json, session_date):
         for attr in ("name", "version", "warmup", "on_bar_close"):
             if not hasattr(sig, attr):
                 return json.dumps({"ok": False, "error": f"Your signal does not follow contract v1: missing {attr}."})
+        if not isinstance(sig.name,str) or not isinstance(sig.version,str) or len(sig.name)>80 or len(sig.version)>40: raise ValueError("Invalid strategy name or version")
         _hist = History(json.loads(history_json), json.loads(universe_json), session_date)
         t0 = time.perf_counter()
         _state = sig.warmup(_hist, session_date)
@@ -105,10 +108,13 @@ def evaluate(batch_json, budget_ms):
         if ms > budget_ms:
             raise TimeoutError(f"evaluation took {ms:.0f} ms, budget {budget_ms:.0f} ms")
         res = []
-        for o in outs or []:
+        if not isinstance(outs,(list,tuple)) or len(outs)>len(bars): raise ValueError("Invalid output count")
+        for o in outs:
             if not isinstance(o, SignalOutput):
                 raise TypeError("on_bar_close must return a list of SignalOutput objects")
             res.append(o.to_dict())
-        return json.dumps({"outputs": res, "ms": round(ms, 2)}, default=str)
+        encoded=json.dumps({"outputs": res, "ms": round(ms, 2)}, allow_nan=False)
+        if len(encoded)>2000000: raise ValueError("Output batch too large")
+        return encoded
     except Exception as e:  # noqa: BLE001
         return json.dumps({"error": _err(e), "ms": round((time.perf_counter() - t0) * 1000, 2)})

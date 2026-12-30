@@ -56,6 +56,8 @@ const sleep = (ms, signal) => new Promise((res, rej) => {
 
 // GET JSON: direct first; if the browser blocks it (CORS / network) and a relay is set, go through the relay.
 async function getJSON(url, headers, { relay, prefix, host, signal, onRoute }) {
+  if(new URL(url).origin!==host)throw new DataError("Unexpected provider origin");
+  if(relay?.url && (!/^https:\/\/[a-z0-9.-]+\.workers\.dev(?:\/[^?#]*)?$/i.test(relay.url) || new URL(relay.url).username || new URL(relay.url).password))throw new DataError("Invalid relay origin");
   const tries = [];
   if (!relay || relay.mode !== "always") tries.push(["direct", url]);
   if (relay && relay.url) tries.push(["relay", relay.url.replace(/\/+$/, "") + "/" + prefix + url.slice(host.length)]);
@@ -63,7 +65,7 @@ async function getJSON(url, headers, { relay, prefix, host, signal, onRoute }) {
   for (const [route, u] of tries) {
     for (let attempt = 0; attempt < 4; attempt++) {
       let r;
-      try { r = await fetch(u, { headers, signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" }); }
+      try { r = await fetch(u, { headers, signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", redirect:"error" }); }
       catch (e) {
         if (signal?.aborted) throw new DataError("Canceled");
         lastErr = new DataError(route === "direct"
@@ -84,7 +86,7 @@ async function getJSON(url, headers, { relay, prefix, host, signal, onRoute }) {
 // ------------------------------------------------------------------ providers
 async function alpacaBars(sym, start, end, k, o) {
   const fetchFeed = async (feed) => {
-    const out = []; let token = null;
+    const out = []; let token = null; const seen=new Set();
     do {
       const q = new URLSearchParams({ timeframe: "1Min", start: `${start}T00:00:00Z`, end: `${end}T23:59:59Z`, limit: "10000", adjustment: "split", feed, sort: "asc" });
       if (token) q.set("page_token", token);
@@ -92,24 +94,24 @@ async function alpacaBars(sym, start, end, k, o) {
         { "APCA-API-KEY-ID": k.key_id, "APCA-API-SECRET-KEY": k.secret }, { ...o, prefix: "alpaca", host: PROVIDERS.alpaca.host });
       for (const b of d.bars || []) out.push([b.t.slice(0, 19) + "Z", +b.o, +b.h, +b.l, +b.c, +b.v]);
       token = d.next_page_token;
+      if(token&&(typeof token!=="string"||seen.has(token)||seen.size>=100))throw new DataError("Invalid provider pagination");if(token)seen.add(token);
     } while (token);
     return out;
   };
-  try { return await fetchFeed(o.feed || "sip"); }
-  catch (e) {
-    if ((o.feed || "sip") === "sip" && /access denied/.test(e.message)) { o.feed = "iex"; o.onNote?.("Your Alpaca plan refused the SIP feed: using IEX (a fraction of total volume; ratios stay comparable)."); return fetchFeed("iex"); }
-    throw e;
-  }
+  return fetchFeed(o.feed || "sip");
 }
 async function massiveBars(sym, start, end, k, o) {
   const host = PROVIDERS.massive.host, out = [];
   let url = `${host}/v2/aggs/ticker/${encodeURIComponent(sym)}/range/1/minute/${start}/${end}?adjusted=true&sort=asc&limit=50000`;
+  const seen=new Set();
   while (url) {
+    if(seen.has(url)||seen.size>=100)throw new DataError("Invalid provider pagination");seen.add(url);
     await o.pace();
     const d = await getJSON(`${url}&apiKey=${encodeURIComponent(k.api_key)}`, {}, { ...o, prefix: "massive", host });
     for (const b of d.results || []) out.push([new Date(b.t).toISOString().slice(0, 19) + "Z", +b.o, +b.h, +b.l, +b.c, +b.v]);
-    const nx = d.next_url ? d.next_url.replace(/[?&]apiKey=[^&]*/, "") : null;
-    url = nx && (nx.startsWith(host) || nx.startsWith("https://api.polygon.io")) ? nx.replace("https://api.polygon.io", host) : null;
+    if(!d.next_url){url=null;continue;}
+    const nx=new URL(d.next_url);if(![host,"https://api.polygon.io"].includes(nx.origin)||nx.username||nx.password||!nx.pathname.startsWith("/v2/aggs/ticker/"))throw new DataError("Invalid provider pagination origin");
+    nx.searchParams.delete("apiKey");url=host+nx.pathname+nx.search;
   }
   return out;
 }
@@ -131,10 +133,13 @@ export async function loadMarket({ provider, symbols, date, feed = "sip", relay 
   let last = 0;
   const o = { feed, relay, signal, routes: new Set(), onRoute: (r) => o.routes.add(r), onNote: (n) => notes.push(n),
     pace: async () => { if (provider !== "massive") return; const w = 12500 - (Date.now() - last); if (last && w > 0) { progress({ wait: w }); await sleep(w, signal); } last = Date.now(); } };
-  const per = {};
-  for (let i = 0; i < syms.length; i++) {
-    progress({ i, n: syms.length, symbol: syms[i] });
-    per[syms[i]] = await (provider === "alpaca" ? alpacaBars : massiveBars)(syms[i], start, date, k, o);
+  if (prior.length < lookback) throw new DataError("Insufficient supported calendar history");
+  const getAll=async()=>{ const result={}; for(let i=0;i<syms.length;i++){ progress({i,n:syms.length,symbol:syms[i]}); result[syms[i]]=await (provider==="alpaca"?alpacaBars:massiveBars)(syms[i],start,date,k,o); } return result; };
+  let per;
+  try { per=await getAll(); } catch(e) {
+    if(provider!=="alpaca" || o.feed!=="sip" || !/your plan does not include this feed/.test(e.message)) throw e;
+    o.feed="iex"; notes.push("SIP entitlement denied; ALL symbols re-fetched on IEX. No mixed-feed baseline.");
+    per=await getAll();
   }
   progress({ i: syms.length, n: syms.length, symbol: "" });
   const sc = buildScenario(syms, per, date, { lookback, spreadBps, providerLabel: P.label, today: etToday() });
@@ -145,69 +150,66 @@ export async function loadMarket({ provider, symbols, date, feed = "sip", relay 
 }
 
 export function buildScenario(syms, per, date, { lookback = 20, extra = 12, spreadBps = 5, providerLabel = "provider", today = "9999-12-31", orderQty = 100 } = {}) {
+  if (!cal.isSession(date) || date > today || !Number.isFinite(spreadBps) || spreadBps < 0 || spreadBps > 100) throw new DataError("Unsupported session date/spread");
   const prior = cal.previousSessions(date, lookback + extra);
-  const buckets = {};
-  for (const s of syms) {
-    const days = (buckets[s] = {});
-    for (const [t, o, h, l, c, v] of per[s] || []) {
-      const k = cal.minuteOf(t);
-      if (k) (days[k[0]] ||= {})[k[1]] = { o, h, l, c, v };
+  if(prior.length<lookback) throw new DataError("Insufficient calendar history");
+  const daysAllowed=new Set([...prior,date]), buckets={}, bad={}, notes=[];
+  for(const s of syms){
+    const days=buckets[s]={}; bad[s]=new Set();
+    for(const [t,o,h,l,c,v] of per[s]||[]){
+      const k=cal.minuteOf(t); if(!k||!daysAllowed.has(k[0]))continue;
+      const [day,m]=k, entries=days[day]||={};
+      if(![o,h,l,c].every(x=>Number.isFinite(x)&&x>0)||!Number.isInteger(v)||v<0||h<Math.max(o,l,c)||l>Math.min(o,h,c)){bad[s].add(day+":"+m); delete entries[m]; continue;}
+      if(bad[s].has(day+":"+m))continue;
+      const b={o,h,l,c,v};
+      if(entries[m]&&canon(entries[m])!==canon(b)){bad[s].add(day+":"+m);delete entries[m];continue;}
+      entries[m]=b;
     }
   }
-  const notes = [];
-  const holidays = prior.filter((d) => !syms.some((s) => buckets[s][d]));
-  if (holidays.length) notes.push(`No data from any symbol on ${holidays.join(", ")}: treated as market holidays.`);
-  const sessions = prior.filter((d) => !holidays.includes(d));
-  let n = cal.regularMinutes(date);
-  if (date >= today) {
-    let mx = -1; for (const s of syms) for (const m of Object.keys(buckets[s][date] || {})) mx = Math.max(mx, +m);
-    n = Math.max(1, mx + 1); notes.push(`Today's session so far: ${n} minutes.`);
+  // A missing whole day is NOT evidence of an exchange holiday.
+  const absent=prior.filter(d=>!syms.some(s=>Object.keys(buckets[s][d]||{}).length));
+  if(absent.length)notes.push("Missing provider sessions (not holidays): "+absent.join(", "));
+  let n=cal.regularMinutes(date);
+  if(date===today){
+    let mx=-1; for(const s of syms)for(const m of Object.keys(buckets[s][date]||{}))mx=Math.max(mx,+m);
+    if(mx<0)throw new DataError("No complete current-session bars");
+    // The current in-progress minute is never used.
+    n=Math.min(n,mx+1,Math.max(0,Math.floor((Date.now()-Date.parse(cal.barTimes(date,0)[0]))/60000)));
+    if(n<1)throw new DataError("No closed minute yet");
+    notes.push("Current session: closed minute bars only; replay is historical, not live.");
   }
-  const instruments = [], prior_close = {}, baseline = {}, history = {}, arrivals = [], quotes = {}, missing = [], short = [];
-  for (const s of syms) {
-    const days = buckets[s];
-    if (!days[date]) { missing.push(s); continue; }
-    const iid = `EXT-${s}`, idx = instruments.length;
-    instruments.push({ id: iid, ticker: s, name: s });
-    const listed = sessions.filter((d) => days[d]);
-    // per-session prefix sums of minute volume (providers already split-adjust)
-    history[iid] = { sessions: listed, vols: listed.map((d) => { const nn = cal.regularMinutes(d), a = []; for (let m = 0; m < nn; m++) a.push(days[d][m] ? Math.round(days[d][m].v) : 0); return a; }), factors: null };
-    const prefixes = listed.map((d) => { const nn = cal.regularMinutes(d); let run = 0; const ps = []; for (let m = 0; m < nn; m++) { run += days[d][m] ? Math.round(days[d][m].v) : 0; ps.push(run); } return [d, ps]; });
-    const B = { mean: [], min: [], max: [], used: [], sessions: [], split_factors: [] };
-    for (let m = 0; m < n; m++) {
-      const el = prefixes.filter(([, ps]) => ps.length > m).slice(-lookback);
-      const vals = el.map(([, ps]) => ps[m]);
-      B.used.push(el.length);
-      B.mean.push(vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0);
-      B.min.push(vals.length ? Math.min(...vals) : 0); B.max.push(vals.length ? Math.max(...vals) : 0);
-      if (m === 0) B.sessions = el.map(([d]) => d);
+  const instruments=[],prior_close={},baseline={},history={},arrivals=[],quotes={},missing=[],short=[],gaps={};
+  for(const s of syms){
+    const days=buckets[s],tb=days[date]||{};
+    if(!Object.keys(tb).some(m=>+m<n)){missing.push(s);continue;}
+    const iid="EXT-"+s,idx=instruments.length; instruments.push({id:iid,ticker:s,name:s,identity_status:"ticker snapshot; provider point-in-time listing ID unverified"});
+    // Entire prior sessions must be contiguous, valid and complete. No zero-fill of gaps.
+    const listed=prior.filter(d=>{const count=cal.regularMinutes(d),p=days[d]||{};return Object.keys(p).length===count&&Array.from({length:count},(_,m)=>p[m]).every(Boolean)});
+    history[iid]={sessions:listed,vols:listed.map(d=>Array.from({length:cal.regularMinutes(d)},(_,m)=>days[d][m].v)),factors:null};
+    const prefixes=listed.map(d=>{let run=0;return[d,history[iid].vols[listed.indexOf(d)].map(v=>run+=v)];});
+    const B={mean:[],min:[],max:[],used:[],sessions:[],sessions_by_minute:[],split_factors:[]};
+    for(let m=0;m<n;m++){const el=prefixes.filter(([,ps])=>ps.length>m).slice(-lookback),vals=el.map(([,ps])=>ps[m]);
+      B.used.push(el.length);B.mean.push(vals.length?vals.reduce((a,b)=>a+b,0)/vals.length:0);B.min.push(vals.length?Math.min(...vals):0);B.max.push(vals.length?Math.max(...vals):0);B.sessions_by_minute.push(el.map(([d])=>d));if(m===0)B.sessions=B.sessions_by_minute[m];}
+    baseline[iid]=B; if(listed.length<lookback)short.push(s);
+    const pd=prior.at(-1),expected=cal.regularMinutes(pd)-1; if(days[pd]?.[expected])prior_close[iid]=days[pd][expected].c;
+    const q=[];gaps[s]=0;
+    for(let m=0;m<n;m++){
+      const b=tb[m];
+      if(!b){q.push([0,0,0,0]);gaps[s]++;continue;}
+      arrivals.push([m,idx,m,m+1,b.o,b.h,b.l,b.c,b.v,m]);
+      // No simulated liquidity on a zero-volume bar.
+      const half=Math.max(0.005,b.c*spreadBps/20000),bid=round(Math.max(0.01,b.c-half),2),size=b.v>0?Math.min(10000,Math.floor(b.v/10)):0;
+      q.push([bid,size,round(Math.max(b.c+half,bid+0.01),2),size]);
     }
-    baseline[iid] = B;
-    if (listed.length < lookback) short.push(s);
-    if (listed.length) { const ld = days[listed[listed.length - 1]]; prior_close[iid] = ld[Math.max(...Object.keys(ld).map(Number))].c; }
-    const tb = days[date];
-    let prev = tb[Math.min(...Object.keys(tb).map(Number))].o;
-    if (!(iid in prior_close)) prior_close[iid] = prev;
-    const q = [];
-    for (let m = 0; m < n; m++) {
-      const b = tb[m];
-      let v = 0, src;
-      if (b) { arrivals.push([m, idx, m, m + 1, b.o, b.h, b.l, b.c, (v = Math.round(b.v)), m]); prev = b.c; }
-      else { arrivals.push([m, idx, m, m + 1, prev, prev, prev, prev, 0, m, (src = "no-trades")]); }
-      const half = Math.max(0.005, prev * spreadBps / 20000);
-      const size = Math.max(100, Math.min(10000, Math.floor(Math.floor(v / 10) / 100) * 100));
-      const bid = round(prev - half, 2);
-      q.push([bid, size, round(Math.max(prev + half, bid + 0.01), 2), size]);
-    }
-    for (let t = 0; t < 6; t++) q.push(q[n - 1]);
-    quotes[iid] = q;
+    quotes[iid]=q;
   }
-  if (missing.length) notes.push(`No bars on ${date} for ${missing.join(", ")}: left out.`);
-  if (!instruments.length) throw new DataError(`No data for any symbol on ${date}`);
-  if (short.length) notes.push(`Fewer than ${lookback} prior sessions for ${short.join(", ")}: shown as WARMUP.`);
-  notes.unshift(`Real data from ${providerLabel}, downloaded in your browser for your own use only. Quotes and fills are modelled. Not investment advice.`);
-  arrivals.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  return { schema: 1, source: "real", bar_source: "provider", name: "market", seed: null, session_date: date, n_minutes: n,
-    calendar_version: cal.version, calendar_verified: cal.verified, notes, order_qty: orderQty, instruments, prior_close, halts: {},
-    baseline, history, arrivals, quotes, data_digest: sha256(canon({ a: arrivals.map((r) => [r[0], r[1], r[2], r[8], r[7]]), c: cal.version })) };
+  if(missing.length)notes.push("No closed bars, excluded: "+missing.join(", "));
+  if(!instruments.length)throw new DataError("No valid closed bars for the selected day");
+  if(short.length)notes.push("Fewer than "+lookback+" complete prior sessions: "+short.join(", "));
+  if(Object.values(gaps).some(Boolean))notes.push("Missing/invalid minutes suppressed; no artificial liquidity: "+JSON.stringify(gaps));
+  notes.unshift("Historical "+providerLabel+" bars, split adjustment requested from provider; quotes and fills are modelled. Ticker identity and data entitlement require separate validation.");
+  arrivals.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const digest=sha256(canon({date,arrivals,baseline,calendar:cal.version,providerLabel,spreadBps}));
+  return {schema:1,source:"real",bar_source:"provider",name:"market",seed:null,session_date:date,n_minutes:n,
+    calendar_version:cal.version,calendar_verified:cal.verified,notes,order_qty:orderQty,instruments,prior_close,halts:{},baseline,history,arrivals,quotes,data_digest:digest,data_quality:{gaps,provider_identity:"unverified ticker snapshot",adjustment:"provider split-adjusted request"}};
 }

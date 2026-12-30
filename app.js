@@ -1,5 +1,7 @@
 // Trading IQ site UI. Everything runs in this browser tab: there is no Trading IQ server.
-import { Engine, cal, WORKING, verifyRecords } from "./engine.js";
+import { Engine, cal, WORKING, verifyRecords, VERSION, riskCheck } from "./engine.js";
+import {journalKey,makeJournal,readJournal,restoreJournal,scenarioDigest} from "./journal.js";
+import "./install.js";
 import { PROVIDERS, keys, loadMarket, lastSession, etToday, DataError } from "./data.js";
 
 const $ = (id) => document.getElementById(id);
@@ -14,9 +16,21 @@ let scn = null;          // scenario json
 let sel = null, selAlert = null, view = "watch", sub = "blotter";
 let timer = null, playing = false, ticketDirty = false, side = "BUY", cursor = null;
 const cache = {};
+let journalDigest=null, lastCheckpoint="", recoveryBlocked=false;
+const optKey="tiq.synthetic.keep.v1";
+function storageRead(storage,key){try{return storage.getItem(key)}catch{return null}}
+function getSaved(){return storageRead(sessionStorage,journalKey)||storageRead(localStorage,journalKey)}
+function clearSaved(){try{sessionStorage.removeItem(journalKey);localStorage.removeItem(journalKey)}catch{}lastCheckpoint="";recoveryBlocked=false;}
+function checkpoint(){
+  if(!E||E.signal.custom||scn.source!=="synthetic"||recoveryBlocked)return;
+  const state=E.tick+":"+E.inputs.length+":"+E.closed+":"+E.audit.head;
+  if(state===lastCheckpoint)return;
+  try{const raw=makeJournal(E,scn,journalDigest);sessionStorage.setItem(journalKey,raw);if(storageRead(localStorage,optKey)==="yes")localStorage.setItem(journalKey,raw);else localStorage.removeItem(journalKey);lastCheckpoint=state;$("recoveryStatus").textContent="Synthetic session saved for refresh recovery.";}catch(e){$("recoveryStatus").textContent="Recovery save failed: "+e.message;}
+}
+
 
 // ---------------------------------------------------------------- loading
-async function loadSynthetic(name) {
+async function loadSynthetic(name, recovered=null) {
   stop();
   banner("Loading " + (name === "demo" ? "the demo day" : "the blueprint example") + "…");
   if (!cache[name]) {
@@ -24,24 +38,25 @@ async function loadSynthetic(name) {
     if (!r.ok) throw new Error("could not load data/" + name + ".json");
     cache[name] = await r.json();
   }
-  start(cache[name]);
-  banner("");
+  start(cache[name],null,recovered);
+  if(!recoveryBlocked)banner(recovered?"Synthetic session recovered and reconciled.":"");
 }
 let custom = null;          // { code, name, version } when your own Python signal is active
-function start(json, signal = null) {
+function start(json, signal = null, recovered=null) {
   stop();
-  scn = json;
-  E = new Engine(json, { user: "you", signal });
+  scn = json; journalDigest=json.source==="synthetic"&&!signal?scenarioDigest(json):null;lastCheckpoint="";
+  if(recovered){try{E=restoreJournal(recovered,json);}catch(e){recoveryBlocked=true;E=new Engine(json);banner("Recovery failed; original journal retained. Use Reset or Import after reviewing it. "+e.message,true);}}else{E=new Engine(json,{user:"you",signal});}
+  if(json.source!=="synthetic"||signal) {lastCheckpoint="";$("recoveryStatus").textContent="Real-data and custom-strategy sessions are not persisted; export audit before changing session.";}
   document.querySelector(".legend").classList.toggle("hidden", !!signal);
   $("sigName").textContent = signal ? `your signal: ${signal.name} v${signal.version} (Python)` : "relative cumulative volume";
-  if (custom && !signal) queueMicrotask(() => runCustom(custom.code, true));
+  if (custom && !signal && !recovered && json.source==="synthetic") queueMicrotask(() => runCustom(custom.code, true));
   sel = null; selAlert = null; ticketDirty = false; cursor = null;
   const real = json.source === "real";
   $("dataBadge").textContent = real ? "REAL DATA" : "SYNTHETIC";
   $("dataBadge").className = "badge " + (real ? "real" : "synth");
   $("dataBadge").title = real ? `${json.market.provider} · ${json.session_date}` : "All symbols and prices are fictional";
   document.title = `Trading IQ · ${real ? json.market.symbols.join(" ") + " " + json.session_date : json.name === "demo" ? "demo day" : "blueprint example"}`;
-  if (json.name === "reference") E.runToEnd();
+  if (json.name === "reference" && !recovered) E.runToEnd();
   render(true);
 }
 
@@ -91,6 +106,7 @@ function render(force) {
   const n = E.oms.orders.size;
   if (n > lastOrders && !visible("orders")) $("ordBadge").classList.remove("hidden");
   lastOrders = n;
+  checkpoint();
 }
 function renderTop() {
   const t = E.tick;
@@ -280,7 +296,7 @@ function prefill() {
   $("tSym").innerHTML = rows.map((r) => `<option value="${esc(r.instrument_id)}">${esc(r.ticker)}</option>`).join("");
   $("tSym").value = sel;
   const a = curAlert();
-  if (a && a.suggested_order && a.state === "OPEN") { setSide(a.suggested_order.side); $("tQty").value = a.suggested_order.qty; $("tType").value = a.suggested_order.order_type; $("tPx").value = a.suggested_order.limit_price ?? ""; }
+  if (a && a.suggested_order && a.state === "OPEN") { setSide(a.suggested_order.side); $("tQty").value = a.suggested_order.qty; $("tType").value = a.suggested_order.order_type; $("tPx").value = a.suggested_order.limit_price ?? a.suggested_order.stop_price ?? ""; }
   else { setSide("BUY"); $("tQty").value = 100; $("tType").value = "LMT"; const l = E.lastPrices()[sel]; $("tPx").value = l ? l.toFixed(2) : ""; }
 }
 function setSide(s) { side = s; document.querySelectorAll("#tSide button").forEach((b) => b.classList.toggle("on", b.dataset.v === s)); }
@@ -292,9 +308,10 @@ function renderTicket() {
   $("tPxWrap").classList.toggle("hidden", type === "MKT");
   $("tQuote").innerHTML = q && E.tick >= 0 ? `bid ${fmt(q.bid)} × ${int(q.bid_size)} · ask ${q.ask_size ? fmt(q.ask) + " × " + int(q.ask_size) : "<span class='neg'>none</span>"} · last ${fmt(mv.last)} · position ${int(mv.position)}` : "No quote yet: press Play.";
   const qty = Number($("tQty").value), px = Number($("tPx").value) || mv.last || 0;
-  const checks = [["size", qty > 0 && qty <= L.max_order_qty], ["notional", qty * px <= L.max_order_notional],
+  const checks = [["size", Number.isInteger(qty) && qty > 0 && qty <= L.max_order_qty], ["notional", qty * px <= L.max_order_notional],
     ["price band", type === "MKT" || !mv.last || Math.abs(px - mv.last) / mv.last * 100 <= L.price_band_pct],
     ["not halted", !mv.halted], ["data fresh", !mv.stale], ["kill switch off", !E.kill_switch]];
+  checks.push(["market current", !!mv.ready],["cash / risk", !E.check({instrument_id:iid,side,qty,type,limit_price:type==="LMT"?Number($("tPx").value):null,stop_price:type==="STP"?Number($("tPx").value):null,tif:"DAY"}).some(x=>["INSUFFICIENT_BUYING_POWER","EXPOSURE_LIMIT","DAILY_NOTIONAL_LIMIT"].includes(x))]);
   if (side === "SELL") checks.push(["have position", qty <= (mv.position || 0)]);
   if (side === "SELL_SHORT" && mv.rule201) checks.push(["Rule 201", type === "LMT" && q && px > q.bid]);
   const blocked = a && a.instrument_id === iid && !a.prefill_allowed;
@@ -310,7 +327,7 @@ $("tSym").addEventListener("change", () => { sel = $("tSym").value; selAlert = n
 $("tApprove").onclick = () => {
   const a = curAlert(), iid = $("tSym").value, type = $("tType").value, qty = Number($("tQty").value), px = $("tPx").value ? Number($("tPx").value) : null;
   const r = a && a.state === "OPEN" && a.instrument_id === iid
-    ? E.submit("approve", { alert_key: a.key, edits: { qty, side, type, limit_price: type === "LMT" ? px : null } })
+    ? E.submit("approve", { alert_key: a.key, edits: { qty, side, type, limit_price: type === "LMT" ? px : null, stop_price: type === "STP" ? px : null } })
     : E.submit("order", { instrument_id: iid, side, qty, type, limit_price: type === "LMT" ? px : null, stop_price: type === "STP" ? px : null, tif: "DAY" });
   const o = r.order;
   $("tResult").className = "result " + (r.ok ? "ok" : "bad");
@@ -334,9 +351,10 @@ function renderOrders(force) {
       : '<p class="muted">No paper orders yet. Approve an alert or use the ticket.</p>';
   } else if (sub === "positions") {
     const ps = E.positions(), tot = ps.reduce((s, p) => s + p.unrealized + p.realized - p.fees, 0);
-    $("sub-positions").innerHTML = ps.length ? `<div class="tablewrap"><table><thead><tr><th>Symbol</th><th class="r">Qty</th><th class="r">Avg</th><th class="r">Last</th><th class="r">Unreal.</th><th class="r">Real.</th><th class="r">Fees</th></tr></thead><tbody>
+    const ac=E.account();
+    $("sub-positions").innerHTML = `<p><b>Cash ${fmt(ac.cash)} · Equity ${fmt(ac.equity)}</b><br>Buying power ${fmt(ac.buying_power)} · Reserved ${fmt(ac.reserved)} · Gross exposure ${fmt(ac.gross_exposure)}</p>` + (ps.length ? `<div class="tablewrap"><table><thead><tr><th>Symbol</th><th class="r">Qty</th><th class="r">Avg</th><th class="r">Last</th><th class="r">Unreal.</th><th class="r">Real.</th><th class="r">Fees</th></tr></thead><tbody>
       ${ps.map((p) => `<tr><td>${esc(p.ticker)}</td><td class="r">${int(p.qty)}</td><td class="r">${fmt(p.avg_cost)}</td><td class="r">${fmt(p.last)}</td><td class="r ${p.unrealized >= 0 ? "pos" : "neg"}">${fmt(p.unrealized)}</td><td class="r">${fmt(p.realized)}</td><td class="r">${fmt(p.fees)}</td></tr>`).join("")}
-      </tbody></table></div><p><b>Net paper P&amp;L after fees: <span class="${tot >= 0 ? "pos" : "neg"}">${fmt(tot)}</span></b></p>` : '<p class="muted">No positions.</p>';
+      </tbody></table></div><p><b>Net paper P&amp;L after fees: <span class="${tot >= 0 ? "pos" : "neg"}">${fmt(tot)}</span></b></p>` : '<p class="muted">No positions.</p>');
   } else if (sub === "audit" && (force || E.audit.records.length !== lastAudit)) {
     lastAudit = E.audit.records.length;
     $("auditHead").textContent = `${lastAudit} records · head ${E.audit.head.slice(0, 12)}…`;
@@ -373,7 +391,7 @@ function renderAbout() {
       : "<li><b>Synthetic data.</b> Every symbol and price is fictional and generated from a seed: same seed, same day.</li>"}
     <li><b>Not investment advice.</b> The signal is an example for learning and testing your own ideas.</li></ul>
     <h3>This replay</h3><ul class="tight">${(scn.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}
-    <li>Session ${esc(scn.session_date)}, ${scn.n_minutes} minutes. Calendar ${esc(cal.version)} (unverified seed data).</li>
+    <li>Session ${esc(scn.session_date)}, ${scn.n_minutes} minutes. Calendar ${esc(scn.calendar_version || cal.version)} (${scn.calendar_verified ? "published calendar" : "synthetic fixture calendar"}).</li>
     <li>Risk limits: max ${int(L.max_order_qty)} shares, $${int(L.max_order_notional)} per order, $${int(L.daily_notional_limit)} per day, price band ±${L.price_band_pct}%.</li>
     <li>Fill model: far touch + ${S.slippage_bps} bp, capped at displayed size; $${S.commission_per_share}/share (min $${S.min_commission}).</li></ul>
     <h3>Signal</h3><p class="small">Relative cumulative volume: today's volume so far ÷ the average volume by the same minute over the last 20 trading days. An alert fires once per symbol per day when it first crosses 2×. Symbols with fewer than 20 days of history show WARMUP; a missing bar pauses the symbol (STALE); late data shows the alert but disables the one-click order.</p>
@@ -383,7 +401,7 @@ function renderAbout() {
 $("sub-blotter").addEventListener("click", (e) => {
   const c = e.target.dataset.cancel, rp = e.target.dataset.replace;
   if (c) E.submit("cancel", { order_id: c });
-  if (rp) { const v = document.querySelector(`input[data-rpx="${rp}"]`).value; E.submit("replace", { order_id: rp, limit_price: v ? Number(v) : null }); }
+  if (rp) { const v = document.querySelector(`input[data-rpx="${rp}"]`).value; const result=E.submit("replace", { order_id: rp, limit_price: v ? Number(v) : null }); if(!result.ok)banner("Replace rejected; original retained: "+(result.reasons||[result.error]).join(", "),true); }
   if (c || rp) render(true);
 });
 
@@ -440,7 +458,7 @@ function renderKeyFields() {
 }
 $("dProvider").onchange = () => { localStorage.setItem("tiq.provider", $("dProvider").value); renderKeyFields(); };
 $("btnData").onclick = openData; $("dataBadge").onclick = openData;
-document.querySelectorAll(".choice").forEach((b) => (b.onclick = async () => { closeSheet("dataModal"); await loadSynthetic(b.dataset.scn).catch((e) => banner(e.message, true)); }));
+document.querySelectorAll(".choice[data-scn]").forEach((b) => (b.onclick = async () => { closeSheet("dataModal"); await loadSynthetic(b.dataset.scn).catch((e) => banner(e.message, true)); }));
 $("dForget").onclick = () => { keys.forgetAll(); renderKeyFields(); $("dMsg").className = "result ok"; $("dMsg").textContent = "Saved keys removed from this browser."; };
 let abort = null;
 $("dLoad").onclick = async () => {
@@ -495,6 +513,7 @@ $("sReset").onclick = () => { custom = null; closeSheet("signalModal"); start(sc
 let running = false;
 async function runCustom(code, auto) {
   if (running || !scn) return;
+  if(scn.source!=="synthetic"){ $("sMsg").textContent="Custom Python is limited to synthetic data until independent sandbox and licensed-data validation.";return; }
   running = true; $("sRun").disabled = true;
   const say = (t, cls = "") => { $("sMsg").className = "result " + cls; $("sMsg").textContent = t; if (auto || $("signalModal").classList.contains("hidden")) banner(t, cls === "bad"); };
   try {
@@ -520,4 +539,12 @@ $("sRun").onclick = () => {
 // ---------------------------------------------------------------- boot
 $("welcomeGo").onclick = () => { closeSheet("welcome"); localStorage.setItem("tiq.seen", "1"); };
 if (!localStorage.getItem("tiq.seen")) openSheet("welcome");
-loadSynthetic(new URLSearchParams(location.search).get("scenario") === "reference" ? "reference" : "demo").catch((e) => banner(e.message, true));
+const requested=new URLSearchParams(location.search).get("scenario");
+let recovered=getSaved(), initial=requested==="reference"?"reference":"demo";
+if(recovered){try{initial=readJournal(recovered).scenario;}catch(e){recoveryBlocked=true;banner("Saved session is incompatible or corrupt and has been retained. Reset explicitly to start again.",true);recovered=null;}}
+$("keepSession").checked=storageRead(localStorage,optKey)==="yes";
+$("keepSession").onchange=()=>{try{if($("keepSession").checked)localStorage.setItem(optKey,"yes");else{localStorage.removeItem(optKey);localStorage.removeItem(journalKey)}lastCheckpoint="";checkpoint();}catch(e){banner("Unable to change recovery settings: "+e.message,true)}};
+$("resetSession").onclick=()=>{if(!window.confirm("Reset simulated orders, positions, and the recovery journal? Export first if needed."))return;clearSaved();custom=null;loadSynthetic(scn?.name==="reference"?"reference":"demo").catch(e=>banner(e.message,true));};
+$("exportSession").onclick=()=>{try{const raw=makeJournal(E,scn,journalDigest);const url=URL.createObjectURL(new Blob([raw],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="trading-iq-synthetic-session.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}catch(e){banner(e.message,true)}};
+$("importSession").onchange=async()=>{const f=$("importSession").files[0];if(!f)return;try{if(f.size>2000000)throw Error("Journal too large");const raw=await f.text();const b=readJournal(raw);if(!window.confirm("Replace current synthetic session with imported journal?"))return;custom=null;recoveryBlocked=false;await loadSynthetic(b.scenario,raw);}catch(e){banner("Import rejected: "+e.message,true)}finally{$("importSession").value=""}};
+loadSynthetic(initial,recovered).catch((e) => banner(e.message, true));

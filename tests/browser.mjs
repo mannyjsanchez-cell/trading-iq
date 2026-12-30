@@ -1,0 +1,37 @@
+import {chromium} from "playwright";
+import {spawn} from "node:child_process";
+import {setTimeout as delay} from "node:timers/promises";
+import assert from "node:assert/strict";
+const server=spawn("python3",["-m","http.server","8765","--bind","127.0.0.1"],{stdio:"ignore"});
+let browser;
+try{
+ await delay(1500);
+ browser=await chromium.launch({headless:true});
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true, userAgent:"Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"});
+ const page=await context.newPage();const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ await page.goto("http://127.0.0.1:8765/",{waitUntil:"networkidle",timeout:60000});
+ await page.locator("#welcomeGo").click();
+ await page.locator("#btnStep").click();
+ await page.locator("#btnData").click();
+ await page.locator("#installApp").click();
+ assert.match(await page.locator("#installStatus").textContent(),/install|home screen/i);
+ assert.equal(await page.locator("#installApp").isVisible(),true);
+ const manifest=await page.evaluate(async()=>await(await fetch("./manifest.webmanifest")).json());
+ assert.equal(manifest.display,"standalone");assert.equal(manifest.icons.filter(i=>i.type==="image/png").length,2);
+ await page.evaluate(()=>navigator.serviceWorker.ready); 
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ const stored=await page.evaluate(async()=>{const keys=await caches.keys();const cache=await caches.open(keys.find(x=>x.startsWith("trading-iq-shell-")));return (await cache.keys()).map(r=>new URL(r.url).pathname)});
+ assert(stored.includes("/data/demo.json"));assert(stored.includes("/icons/icon-512.png"));
+ assert(!stored.some(x=>x.includes("api")||x.includes("relay")));
+ await context.setOffline(true);await page.reload({waitUntil:"domcontentloaded",timeout:60000});
+ await page.locator("#btnStep").waitFor();
+ assert.equal(await page.locator("#dataBadge").textContent(),"SYNTHETIC");
+ assert.deepEqual(errors,[]);
+ await context.close();
+ const ios=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"});
+ const p=await ios.newPage();await p.goto("http://127.0.0.1:8765/",{waitUntil:"networkidle",timeout:60000});
+ await p.locator("#welcomeGo").click();await p.locator("#btnData").click();
+ assert.match(await p.locator("#installStatus").textContent(),/Safari: Share/);
+ await ios.close();
+ console.log("Mobile viewport, browser install controls, manifest, cache boundaries, offline and iOS instruction checks passed.");
+}finally{await browser?.close();server.kill();}

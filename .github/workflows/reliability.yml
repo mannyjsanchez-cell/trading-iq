@@ -1,0 +1,27 @@
+name: Trading IQ v0.5 reliability
+on:
+  push:
+    branches: ['development/v0.5-reliability']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  reliability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Release fingerprint
+        run: |
+          git rev-parse HEAD
+          node --version
+          python3 --version
+      - name: Engine and data regression
+        run: npm test
+      - name: Python strategy policy
+        run: python3 tests/test_policy.py
+      - name: Install pinned browser test dependency
+        run: npm install --no-save --package-lock=false playwright@1.51.1 && npx playwright install --with-deps chromium
+      - name: Mobile web app checks
+        run: node tests/browser.mjs

@@ -13,7 +13,7 @@ from ..contract import OrderIntent, Requirements, SignalOutput
 
 class RelCumVolume:
     name = "rel_cum_volume"
-    version = "1.0.0"
+    version = "1.1.0"
     requires = Requirements(bar_resolution="1m", lookback_sessions=20, fields=("volume",),
                             session="regular", adjust="split")
 
@@ -88,7 +88,7 @@ class RelCumVolume:
                 "late_data": late, "halted": halted,
             }
             inputs = hashlib.sha256(
-                f"{st['chain']}|{ctx.calendar_version}|{','.join(expl['baseline_sessions'])}|{factors}".encode()
+                f"{st['chain']}|{ctx.calendar_version}|{','.join(expl['baseline_sessions'])}|{factors}|{cum}|{base}".encode()
             ).hexdigest()
             if status != "OK":
                 outs.append(SignalOutput(b.instrument_id, b.bar_end_utc, m, None, status, False, expl, None,

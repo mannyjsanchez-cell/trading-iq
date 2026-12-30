@@ -3,7 +3,7 @@
 // pre-trade risk checks, the paper fill simulator and an append-only SHA-256 hash-chained audit log.
 // Paper only: there is no broker connection anywhere in this code. Not investment advice.
 
-export const VERSION = "0.4.1";
+export const VERSION = "0.5.0";
 
 // ------------------------------------------------------------------ SHA-256 (sync, UTF-8)
 const K = new Uint32Array([
@@ -57,11 +57,11 @@ export function canon(v) {           // sorted keys, no whitespace
 export const round = (x, d) => (x === null || x === undefined ? x : Number(Number(x).toFixed(d)));
 
 // ------------------------------------------------------------------ calendar
-// Seed data, UNVERIFIED: check against the exchange's published calendar before relying on it.
-// A prior day with no bars for any symbol is treated as a holiday anyway (see data.js).
+// NYSE published 2025–2027 regular-hours calendar; special 2025-01-09 closure included.
+// See docs/V0.5.md for primary sources. No dates outside the supported window. Missing data is never a holiday.
 export const CALENDAR = {
-  version: "v2026.11-web",
-  verified: false,
+  version: "NYSE-2025-2027-v1",
+  verified: true, start: "2025-01-01", end: "2027-12-31",
   holidays: new Set([
     "2025-01-01", "2025-01-09", "2025-01-20", "2025-02-17", "2025-04-18", "2025-05-26", "2025-06-19", "2025-07-04",
     "2025-09-01", "2025-11-27", "2025-12-25",
@@ -85,7 +85,7 @@ export function etOffset(date) {          // -4 in DST, -5 otherwise (US rule)
 }
 export const cal = {
   version: CALENDAR.version, verified: CALENDAR.verified,
-  isSession(date) { const w = day(date).getUTCDay(); return w > 0 && w < 6 && !CALENDAR.holidays.has(date); },
+  isSession(date) { if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < CALENDAR.start || date > CALENDAR.end || !Number.isFinite(day(date).getTime()) || iso(day(date)) !== date) return false; const w = day(date).getUTCDay(); return w > 0 && w < 6 && !CALENDAR.holidays.has(date); },
   regularMinutes(date) {
     if (!this.isSession(date)) return 0;
     const [h, m] = (CALENDAR.early[date] || "16:00").split(":").map(Number);
@@ -104,6 +104,7 @@ export const cal = {
   label(m) { const t = 570 + m; return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); },
   minuteOf(tUtc) {                           // bar start UTC -> [session_date, minute] or null
     const ms = Date.parse(tUtc);
+    if (!Number.isFinite(ms) || ms % 60000 !== 0) return null;
     const date0 = new Date(ms).toISOString().slice(0, 10);
     const et = new Date(ms + etOffset(date0) * 3600e3);
     const date = iso(et), m = et.getUTCHours() * 60 + et.getUTCMinutes() - 570;
@@ -141,11 +142,14 @@ export function verifyRecords(records) {
 // ------------------------------------------------------------------ scenario (from JSON)
 // Shape: see tradingiq/export_web.py (synthetic) or data.js buildScenario (real data).
 export function loadScenario(j) {
+  if (!j || !Array.isArray(j.instruments) || !Array.isArray(j.arrivals) || !Number.isInteger(j.n_minutes) || j.n_minutes < 1 || j.n_minutes > 390 || !cal.isSession(j.session_date)) throw new Error("Invalid or unsupported scenario");
   const ids = j.instruments.map((x) => x.id);
+  if (!ids.length || new Set(ids).size !== ids.length || ids.some(i => typeof i !== "string" || (!/^[A-Za-z0-9_-]{1,80}$/.test(i) || Object.prototype.hasOwnProperty.call(Object.prototype,i)))) throw new Error("Invalid instrument identities");
   const arrivals = new Map();
   let maxTick = -1;
   for (const [t, k, m, seq, o, h, l, c, v, recv, src] of j.arrivals) {
     const iid = ids[k];
+    if (!iid || !Number.isInteger(t) || t < 0 || t > j.n_minutes + 60 || !Number.isInteger(m) || m < 0 || m >= j.n_minutes || m > t || !Number.isInteger(recv) || recv < m || recv > t) throw new Error("Invalid arrival chronology");
     const [st, en] = cal.barTimes(j.session_date, m);
     const recvAt = cal.barTimes(j.session_date, recv)[1].slice(0, -3) + "02Z";
     const b = { instrument_id: iid, minute_index: m, bar_start_utc: st, bar_end_utc: en, open: o, high: h, low: l, close: c,
@@ -173,6 +177,7 @@ class Normalizer {
     for (const b of bars) {
       const f = this.feeds[b.instrument_id];
       if (!f) { this.audit.append("DATA_REJECTED", { instrument_id: b.instrument_id, reason: "not in point-in-time universe" }, tick, `rej:${b.instrument_id}:${b.minute_index}:${b.seq}`); continue; }
+      if (![b.open,b.high,b.low,b.close].every(x => Number.isFinite(x) && x > 0) || !Number.isInteger(b.volume) || b.volume < 0 || b.high < Math.max(b.open,b.low,b.close) || b.low > Math.min(b.open,b.high,b.close)) { this.audit.append("DATA_REJECTED",{instrument_id:b.instrument_id, minute:b.minute_index,reason:"invalid OHLCV"},tick,`invalid:${b.instrument_id}:${b.minute_index}:${b.seq}`); continue; }
       const k = b.minute_index + ":" + b.seq;
       if (f.seen.has(k)) {
         this.stats.duplicates++;
@@ -182,6 +187,7 @@ class Normalizer {
       f.seen.add(k);
       if (f.bars.has(b.minute_index)) {
         const old = f.bars.get(b.minute_index);
+        if (b.seq <= old.seq) { this.audit.append("DATA_REJECTED",{instrument_id:b.instrument_id,minute:b.minute_index,reason:"older correction"},tick,`old:${b.instrument_id}:${b.minute_index}:${b.seq}`); continue; }
         f.bars.set(b.minute_index, b);
         this.stats.corrections++;
         this.audit.append("CORRECTION", { instrument_id: b.instrument_id, minute: b.minute_index, old_seq: old.seq, new_seq: b.seq,
@@ -201,6 +207,7 @@ class Normalizer {
       const f = this.feeds[iid];
       if (!f || !(s <= tick && tick <= e) || f.bars.has(tick)) continue;
       const prev = f.bars.get(tick - 1), px = prev ? prev.close : 0;
+      if (!(px > 0)) continue;
       const [st, en] = cal.barTimes(this.date, tick);
       f.bars.set(tick, { instrument_id: iid, minute_index: tick, bar_start_utc: st, bar_end_utc: en, open: px, high: px, low: px, close: px, volume: 0, source: "halt-fill", seq: -1, received_at_utc: en });
       if (tick === s) this.audit.append("HALT", { instrument_id: iid, from_minute: s, to_minute: e }, tick, `halt:${iid}:${s}`);
@@ -238,7 +245,7 @@ class Normalizer {
 // ------------------------------------------------------------------ signal: relative cumulative volume (B.7)
 export class RelCumVolume {
   constructor({ threshold = 2.0, lookback = 20, order_qty = 100, limit_offset_bps = 10 } = {}) {
-    this.name = "rel_cum_volume"; this.version = "1.0.0";
+    this.name = "rel_cum_volume"; this.version = "1.1.0";
     Object.assign(this, { threshold, lookback, order_qty, limit_offset_bps });
   }
   warmup(sc) {
@@ -248,7 +255,7 @@ export class RelCumVolume {
   }
   baseline(st, m) {
     const B = st.base, used = B.used[m] || 0;
-    if (used < this.lookback) return [null, "WARMUP", used];
+    if (used < this.lookback || !Number.isFinite(B.mean[m]) || B.mean[m] < 0) return [null, "WARMUP", used];
     return B.mean[m] === 0 ? [null, "ZERO_BASELINE", used] : [B.mean[m], "OK", used];
   }
   onBarClose(state, bars, ctx) {
@@ -270,10 +277,10 @@ export class RelCumVolume {
       const ex = {
         formula: "cum_volume / baseline_cum_volume", numerator: cum, denominator: base ? round(base, 4) : base,
         threshold: this.threshold, prev_ratio: round(st.prev, 4), sessions_used: used, sessions_required: this.lookback,
-        baseline_sessions: st.base.sessions.slice(-used), split_adjusted: factors.length > 0, split_factors: factors,
+        baseline_sessions: (st.base.sessions_by_minute?.[m] || st.base.sessions).slice(-used), split_adjusted: factors.length > 0, split_factors: factors,
         minute_et: ctx.minute_label, source_bars: { from_minute: 0, to_minute: m }, late_data: late, halted,
       };
-      const inputs = sha256(`${st.chain}|${ctx.calendar_version}|${ex.baseline_sessions.join(",")}|${JSON.stringify(factors)}`);
+      const inputs = sha256(`${st.chain}|${ctx.calendar_version}|${ex.baseline_sessions.join(",")}|${JSON.stringify(factors)}|${cum}|${base}`);
       const out = { instrument_id: b.instrument_id, as_of_utc: b.bar_end_utc, minute_index: m, score: null, status, alert: false,
         explanation: ex, suggested_order: null, signal_name: this.name, signal_version: this.version, inputs_digest: inputs, late_data: late };
       if (status !== "OK") { outs.push(out); continue; }
@@ -296,6 +303,24 @@ export class RelCumVolume {
   }
 }
 
+// Shared validation for both runtimes. Never trust a strategy's order intent, instrument or timestamp.
+export function validateSignalOutputs(outputs, bars, ctx, signal) {
+  if (!Array.isArray(outputs) || outputs.length > bars.length) throw new Error("Invalid signal output count");
+  const allowed = new Map(bars.map(b => [b.instrument_id,b])), seen = new Set();
+  return outputs.map(raw => {
+    if (!raw || typeof raw !== "object" || !allowed.has(raw.instrument_id) || seen.has(raw.instrument_id)) throw new Error("Unknown/duplicate signal instrument");
+    const b = allowed.get(raw.instrument_id); seen.add(b.instrument_id);
+    if (raw.minute_index !== b.minute_index || raw.as_of_utc !== b.bar_end_utc || raw.signal_name !== signal.name || raw.signal_version !== signal.version) throw new Error("Signal provenance mismatch");
+    if (!["OK","WARMUP","ZERO_BASELINE","STALE","ERROR"].includes(raw.status) || typeof raw.alert !== "boolean" || (raw.status === "OK" ? !Number.isFinite(raw.score) : raw.score !== null)) throw new Error("Invalid signal score/status");
+    if (!raw.explanation || typeof raw.explanation !== "object" || Array.isArray(raw.explanation) || JSON.stringify(raw.explanation).length > 16000 || typeof raw.inputs_digest !== "string" || raw.inputs_digest.length > 128) throw new Error("Invalid explanation/digest");
+    let o = raw.suggested_order;
+    if (o && (!["BUY","SELL","SELL_SHORT"].includes(o.side) || !["LMT","MKT","STP"].includes(o.order_type) || !Number.isInteger(o.qty) || o.qty <= 0 || o.qty > 5000 || (o.tif ?? "DAY") !== "DAY" || (o.order_type === "LMT" && !(Number.isFinite(o.limit_price) && o.limit_price > 0)) || (o.order_type === "STP" && !(Number.isFinite(o.stop_price) && o.stop_price > 0)))) throw new Error("Invalid paper order intent");
+    const late = ctx.late.has(b.instrument_id), blocked = late || ctx.halted.has(b.instrument_id) || ctx.stale.has(b.instrument_id);
+    const alert = raw.status === "OK" && raw.alert;
+    return {...raw, alert, late_data:late, suggested_order:alert && !blocked ? o ?? null : null};
+  });
+}
+
 // ------------------------------------------------------------------ runtime (budget, 3 strikes)
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 class SignalRunner {
@@ -307,7 +332,7 @@ class SignalRunner {
     if (this.disabled) return bars.map((b) => this.error(b, "signal disabled after 3 consecutive errors"));
     const t0 = now();
     try {
-      const outs = this.signal.onBarClose(this.state, bars, ctx);
+      const outs = validateSignalOutputs(this.signal.onBarClose(this.state, bars, ctx), bars, ctx, this.signal);
       const ms = now() - t0;
       if (ms > this.budgetMs) throw new Error(`evaluation took ${ms.toFixed(0)} ms, budget ${this.budgetMs} ms`);
       this.errorsInRow = 0;
@@ -329,7 +354,7 @@ class SignalRunner {
 }
 
 // ------------------------------------------------------------------ risk
-export const DEFAULT_LIMITS = { max_order_qty: 5000, max_order_notional: 100000, daily_notional_limit: 1000000, price_band_pct: 5.0 };
+export const DEFAULT_LIMITS = { max_order_qty: 5000, max_order_notional: 100000, daily_notional_limit: 1000000, price_band_pct: 5.0, initial_cash: 100000, max_gross_exposure: 100000 };
 export function riskCheck(order, mkt, L, state) {
   const r = [];
   if (state.kill_switch) r.push("KILL_SWITCH_ACTIVE");
@@ -338,6 +363,9 @@ export function riskCheck(order, mkt, L, state) {
   if (!Number.isInteger(qty) || qty <= 0) { r.push("INVALID_QTY"); qty = 0; }
   if (qty > L.max_order_qty) r.push("SIZE_LIMIT");
   const last = mkt.last || 0;
+  if (!Number.isFinite(last) || last <= 0 || !mkt.ready) r.push("NO_VALID_MARKET");
+  if ((order.tif ?? "DAY") !== "DAY") r.push("INVALID_TIF");
+  if ([order.limit_price,order.stop_price].some(px => px != null && (!Number.isFinite(px) || px <= 0))) r.push("INVALID_PRICE");
   const ref = order.limit_price || order.stop_price || last;
   const notional = qty * (ref || 0);
   if (notional > L.max_order_notional) r.push("NOTIONAL_LIMIT");
@@ -354,7 +382,10 @@ export function riskCheck(order, mkt, L, state) {
   if (order.source === "signal" && order.late_data) r.push("LATE_DATA_PREFILL_DISABLED");
   const side = order.side;
   if (!["BUY", "SELL", "SELL_SHORT"].includes(side)) r.push("INVALID_SIDE");
-  if (side === "SELL" && qty > Math.max(0, mkt.position || 0)) r.push("SELL_EXCEEDS_POSITION_USE_SELL_SHORT");
+  if (side === "SELL" && qty > Math.max(0, (mkt.position || 0) - (state.reserved_sell || 0))) r.push("SELL_EXCEEDS_POSITION_USE_SELL_SHORT");
+  if (side === "SELL_SHORT" && (mkt.position || 0) > 0) r.push("CLOSE_LONG_BEFORE_SHORT");
+  if (side !== "SELL" && Number.isFinite(state.buying_power) && (state.order_reserve || 0) > state.buying_power + 0.0001) r.push("INSUFFICIENT_BUYING_POWER");
+  if (Number.isFinite(state.gross_exposure) && side !== "SELL" && state.gross_exposure + (state.order_exposure || 0) > L.max_gross_exposure + 0.0001) r.push("EXPOSURE_LIMIT");
   if (side === "SELL_SHORT" && mkt.rule201) {
     if (t !== "LMT" || !order.limit_price || order.limit_price <= (mkt.bid || 0)) r.push("RULE_201_SHORT_PRICE_TEST");
   }
@@ -365,7 +396,7 @@ export function riskCheck(order, mkt, L, state) {
 export const WORKING = ["NEW", "PARTIAL", "HELD", "PENDING_TRIGGER"];
 export const DEFAULT_SIM = { slippage_bps: 2.0, commission_per_share: 0.005, min_commission: 1.0, sell_reg_fee_bps: 0.0 };
 class PaperOMS {
-  constructor(p, audit, tickers) { Object.assign(this, { p, audit, tickers, orders: new Map(), positions: new Map(), counter: 0, fills: 0 }); }
+  constructor(p, audit, tickers, initialCash) { Object.assign(this, { p, audit, tickers, orders: new Map(), positions: new Map(), counter: 0, fills: 0, initialCash, cash: initialCash, liquidityTick: -2, remaining: new Map() }); }
   pos(iid) {
     if (!this.positions.has(iid)) this.positions.set(iid, { instrument_id: iid, ticker: this.tickers[iid] || iid, qty: 0, avg_cost: 0, realized: 0, fees: 0 });
     return this.positions.get(iid);
@@ -400,8 +431,23 @@ class PaperOMS {
     this.audit.append("ORDER_CANCELED", { id: oid, reason, filled: o.filled }, tick, `cancel:${oid}`);
     return o;
   }
-  process(tick, quotes, last, asOf) {
-    for (const o of [...this.orders.values()]) if (WORKING.includes(o.status)) this.work(tick, o, quotes[o.instrument_id], last[o.instrument_id], asOf);
+  process(tick, quotes, last, asOf, marketView, permit) {
+    if (this.liquidityTick !== tick) { this.remaining.clear(); this.liquidityTick = tick; }
+    for (const o of [...this.orders.values()]) if (WORKING.includes(o.status)) {
+      const m = marketView(o.instrument_id), raw = quotes[o.instrument_id];
+      // No fills using stale, halted, pre-open, or non-current quotes.
+      if (!m.ready || m.stale || m.halted || !raw || !Number.isFinite(m.last) || m.last <= 0) continue;
+      if (o.side === "SELL_SHORT" && m.rule201 && (o.type !== "LMT" || o.limit_price <= m.bid)) continue;
+      if (o.side === "SELL" && this.positionQty(o.instrument_id) <= 0) { this.cancel(tick,o.id,"POSITION_UNAVAILABLE"); continue; }
+      const q = {...raw};
+      for (const k of ["bid","ask"]) {
+        const key = o.instrument_id+":"+k;
+        if (!this.remaining.has(key)) this.remaining.set(key,Math.max(0,Number.isFinite(q[k+"_size"]) ? q[k+"_size"] : 0));
+        q[k+"_size"] = this.remaining.get(key);
+      }
+      const filled = this.work(tick,o,q,last[o.instrument_id],asOf,permit);
+      if (filled > 0) { const key = o.instrument_id+":"+(o.side==="BUY"?"ask":"bid"); this.remaining.set(key,this.remaining.get(key)-filled); }
+    }
   }
   expireDay(tick) {
     for (const o of this.orders.values()) if (WORKING.includes(o.status) && o.tif === "DAY") {
@@ -409,7 +455,7 @@ class PaperOMS {
       this.audit.append("ORDER_EXPIRED", { id: o.id, filled: o.filled }, tick, `expire:${o.id}`);
     }
   }
-  work(tick, o, q, last, asOf) {
+  work(tick, o, q, last, asOf, permit) {
     if (!q) return;
     const buy = o.side === "BUY";
     if (o.status === "PENDING_TRIGGER") {
@@ -430,7 +476,8 @@ class PaperOMS {
     const marketable = mkt || (buy && o.limit_price >= touch) || (!buy && o.limit_price <= touch);
     if (o.status === "HELD") { o.status = o.filled ? "PARTIAL" : "NEW"; o.reason = null; }
     if (!marketable) return;
-    const qty = Math.min(o.qty - o.filled, size);
+    const qty = Math.min(o.qty - o.filled, Math.floor(size), o.side === "SELL" ? this.positionQty(o.instrument_id) : Infinity);
+    if (qty <= 0) return 0;
     const slip = touch * this.p.slippage_bps / 10000;
     let px = buy ? touch + slip : touch - slip;
     if (o.type === "LMT") px = buy ? Math.min(px, o.limit_price) : Math.max(px, o.limit_price);
@@ -438,6 +485,7 @@ class PaperOMS {
     const mid = q.bid > 0 && q.ask > 0 ? (q.bid + q.ask) / 2 : touch;
     const commission = round(Math.max(this.p.min_commission, qty * this.p.commission_per_share), 2);
     const reg_fee = buy ? 0 : round(px * qty * this.p.sell_reg_fee_bps / 10000, 2);
+    if (!permit(o, qty, px, commission + reg_fee)) { this.cancel(tick,o.id,"FILL_RISK_RECHECK"); return 0; }
     this.fills++;
     const fill = { fill_id: `F-${String(this.fills).padStart(6, "0")}`, order_id: o.id, qty, price: px, touch, displayed_size: size,
       slippage_bps: this.p.slippage_bps, spread_cost: round(Math.abs(touch - mid) * qty, 2), commission, reg_fee, as_of: asOf };
@@ -452,10 +500,12 @@ class PaperOMS {
       o.status = "CANCELED"; o.reason = "REMAINDER_REJECTED_PARTIAL_MARKET";
       this.audit.append("ORDER_CANCELED", { id: o.id, reason: o.reason, filled: o.filled }, tick, `cancel:${o.id}`);
     }
+    return qty;
   }
   applyPosition(o, qty, px, fees) {
     const p = this.pos(o.instrument_id);
     const signed = o.side === "BUY" ? qty : -qty, old = p.qty, nw = old + signed;
+    this.cash = round(this.cash - signed * px - fees, 4);
     if (old === 0 || (old > 0) === (signed > 0)) p.avg_cost = round((p.avg_cost * Math.abs(old) + px * qty) / Math.abs(nw), 4);
     else {
       const closed = Math.min(Math.abs(old), qty);
@@ -488,7 +538,7 @@ export class Engine {
     this.signal = signal || new RelCumVolume({ order_qty: sc.order_qty || 100, ...signalParams });
     this.norm = new Normalizer(this.universe, sc.session_date, sc.halts, this.audit);
     this.runner = new SignalRunner(this.signal, sc, budgetMs, this.audit);
-    this.oms = new PaperOMS(this.sim, this.audit, this.tickers);
+    this.oms = new PaperOMS(this.sim, this.audit, this.tickers, this.limits.initial_cash);
     this.scripted = scripted;
     this.tick = -1; this.closed = false; this.kill_switch = false; this.approved_notional = 0; this.inputCounter = 0;
     this.latest = {}; this.series = {}; for (const i of this.universe) this.series[i] = [];
@@ -514,19 +564,17 @@ export class Engine {
     this.norm.ingest(t, sc.arrivals.get(t) || []);
     const ready = this.norm.ready(t, Math.min(t, sc.n_minutes - 1));
     let corrections = this.norm.takeCorrections();
-    for (const [iid, f] of Object.entries(this.norm.feeds)) {     // last trade = close of the latest bar held
-      let mx = -1; for (const k of f.bars.keys()) if (k > mx) mx = k;
-      if (mx >= 0) this._last[iid] = f.bars.get(mx).close;
-    }
+    // Only use contiguous, evaluated bars. A later received bar cannot supply an earlier signal price.
     const late = this.norm.lateIds(), last = this._last;
     const calv = sc.calendar_version || cal.version;
     let evaluated = 0;
     for (const m of [...ready.keys()].sort((a, b) => a - b)) {
       const halted = new Set(this.universe.filter((i) => this.norm.isHalted(i, m)));
-      const ctx = { session_date: sc.session_date, minute_index: m, as_of_utc: cal.barTimes(sc.session_date, m)[1], calendar_version: calv,
-        late, stale: this.norm.staleIds(), halted, last_price: last, corrections, minute_label: cal.label(m + 1) };
-      corrections = [];
       const bars = ready.get(m); evaluated += bars.length;
+      for (const b of bars) last[b.instrument_id] = b.close;
+      const ctx = { session_date: sc.session_date, minute_index: m, as_of_utc: cal.barTimes(sc.session_date, m)[1], calendar_version: calv,
+        late, stale: this.norm.staleIds(), halted, last_price: {...last}, corrections, minute_label: cal.label(m + 1) };
+      corrections = [];
       for (const o of this.runner.evaluate(bars, ctx, t)) {
         this.latest[o.instrument_id] = o;
         const ex = o.explanation;
@@ -542,7 +590,7 @@ export class Engine {
           detail: "short sales must be priced above the best bid for the rest of today and tomorrow" }, t, `r201:${iid}`);
       }
     }
-    this.oms.process(t, this.quotesAt(t), this._last, this.asOf(t));
+    this.processOrders();
     this.audit.append("TICK", { as_of: this.asOf(t), minute_et: cal.label(t + 1), evaluated }, t, `tick:${t}`);
     this.applyInputs(t);
     return true;
@@ -560,6 +608,7 @@ export class Engine {
     const a = { key, instrument_id: o.instrument_id, ticker: this.tickers[o.instrument_id], minute: o.minute_index, minute_et: cal.label(o.minute_index + 1),
       as_of_utc: o.as_of_utc, raised_tick: t, ratio: o.score, late_data: o.late_data, prefill_allowed: o.suggested_order !== null,
       suggested_order: o.suggested_order, explanation: o.explanation, inputs_digest: o.inputs_digest, signal_version: o.signal_version, state: "OPEN", order_id: null };
+    if (this.alerts.has(key)) return;
     this.alerts.set(key, a); this.alertOrder.push(key);
     const { state, order_id, ...rec } = a;
     this.audit.append("SIGNAL_ALERT", rec, t, `alert:${key}`);
@@ -583,17 +632,50 @@ export class Engine {
     const known = iid in this.tickers;
     return { in_universe: known, last: this._last[iid], bid: q ? q.bid : null, ask: q ? q.ask : null,
       halted: known ? this.norm.isHalted(iid, Math.max(this.tick, 0)) : false, stale: this.norm.staleIds().has(iid),
-      rule201: iid in this.rule201, position: this.oms.positionQty(iid) };
+      rule201: iid in this.rule201, position: this.oms.positionQty(iid), ready: this.tick >= 0 && this.tick < this.sc.n_minutes && !!this.norm.feeds[iid]?.bars.has(this.tick) && !!q };
+  }
+  // Cash-only simulation. Short proceeds remain collateralized (2x short marked notional held).
+  reserve(req) {
+    if (req.side === "SELL") return 0;
+    const m=this.marketView(req.instrument_id);
+    const px=req.type==="LMT" && req.side==="BUY" ? req.limit_price : Math.max(req.limit_price||0,req.stop_price||0,m.last||0)*(1+this.limits.price_band_pct/100);
+    const n=Math.max(0,req.qty-(req.filled||0));
+    return n>0 && Number.isFinite(px) ? n*px+Math.max(1,n*this.sim.commission_per_share) : 0;
+  }
+  account(exclude=null) {
+    let gross=0,short=0,long=0,reserved=0;
+    for(const p of this.oms.positions.values()) { const val=p.qty*(this._last[p.instrument_id]||p.avg_cost); gross+=Math.abs(val); if(val<0)short-=val;else long+=val; }
+    for(const o of this.oms.orders.values()) if(o.id!==exclude && WORKING.includes(o.status)) reserved+=this.reserve(o);
+    return {cash:round(this.oms.cash,4),equity:round(this.oms.cash+long-short,4),gross_exposure:round(gross,4),short_exposure:round(short,4),reserved:round(reserved,4),buying_power:round(Math.max(0,this.oms.cash-2*short-reserved),4)};
+  }
+  check(req,exclude=null) {
+    const a=this.account(exclude);
+    const reservedSell=[...this.oms.orders.values()].filter(o=>o.id!==exclude && WORKING.includes(o.status) && o.side==="SELL" && o.instrument_id===req.instrument_id).reduce((n,o)=>n+o.qty-o.filled,0);
+    const r=this.reserve(req);
+    return riskCheck(req,this.marketView(req.instrument_id),this.limits,{kill_switch:this.kill_switch,approved_notional:this.approved_notional,reserved_sell:reservedSell,buying_power:a.buying_power,order_reserve:r,gross_exposure:a.gross_exposure+a.reserved,order_exposure: req.side==="SELL"?0:r});
+  }
+  processOrders() {
+    if(this.kill_switch || this.closed || this.tick<0 || this.tick>=this.sc.n_minutes) return;
+    this.oms.process(this.tick,this.quotesAt(this.tick),this._last,this.asOf(),iid=>this.marketView(iid),(o,qty,px,fees)=>{
+      const a=this.account(o.id);
+      if(o.side==="SELL") return qty<=this.oms.positionQty(o.instrument_id);
+      const existing=this.oms.positionQty(o.instrument_id), signed=o.side==="BUY"?qty:-qty, next=existing+signed, mark=this._last[o.instrument_id]||px;
+      const short=Math.max(0,-next)*mark-Math.max(0,-existing)*mark;
+      const remaining=this.reserve({...o,filled:o.filled+qty});
+      const cashAfter=this.oms.cash-signed*px-fees;
+      const gross=a.gross_exposure-Math.abs(existing*mark)+Math.abs(next*mark);
+      return cashAfter-2*(a.short_exposure+short)-a.reserved-remaining>=-0.0001 && gross+a.reserved+remaining<=this.limits.max_gross_exposure+0.0001;
+    });
   }
   _submit(req) {
     const t = this.tick, asOf = this.asOf();
     if (this.closed) return { ok: false, reasons: ["SESSION_CLOSED"] };
-    const reasons = riskCheck(req, this.marketView(req.instrument_id), this.limits, { kill_switch: this.kill_switch, approved_notional: this.approved_notional });
+    const reasons = this.check(req);
     if (reasons.length) return { ok: false, reasons, order: this.oms.reject(t, req, reasons, asOf) };
     const o = this.oms.newOrder(t, req, asOf);
     const px = req.limit_price || req.stop_price || this._last[req.instrument_id] || 0;
     this.approved_notional += req.qty * px;
-    this.oms.process(t, this.quotesAt(t), this._last, asOf);
+    this.processOrders();
     return { ok: true, order: o };
   }
   do_approve(inp) {
@@ -601,9 +683,10 @@ export class Engine {
     if (!a || a.state !== "OPEN") return { ok: false, error: "alert not open" };
     if (!a.prefill_allowed) return { ok: false, reasons: [a.late_data ? "LATE_DATA_PREFILL_DISABLED" : "PREFILL_DISABLED"] };
     const so = a.suggested_order, ed = inp.edits || {};
-    const req = { instrument_id: a.instrument_id, side: ed.side || so.side, qty: parseInt(ed.qty ?? so.qty, 10), type: ed.type || so.order_type,
-      limit_price: ed.limit_price ? Number(ed.limit_price) : so.limit_price, tif: so.tif, source: "signal", alert_key: a.key, late_data: a.late_data, approved_by: inp.user };
-    if (req.type === "MKT") req.limit_price = null;
+    const req = { instrument_id: a.instrument_id, side: ed.side || so.side, qty: Number(ed.qty ?? so.qty), type: ed.type || so.order_type,
+      limit_price: ed.limit_price != null ? Number(ed.limit_price) : so.limit_price, stop_price: ed.stop_price != null ? Number(ed.stop_price) : so.stop_price, tif: so.tif, source: "signal", alert_key: a.key, late_data: a.late_data, approved_by: inp.user };
+    if (req.type !== "LMT") req.limit_price = null;
+    if (req.type !== "STP") req.stop_price = null;
     const res = this._submit(req);
     a.state = res.ok ? "APPROVED" : "REJECTED_BY_RISK";
     a.order_id = res.order?.id ?? null;
@@ -617,7 +700,7 @@ export class Engine {
   }
   do_order(inp) {
     const num = (v) => (v === null || v === undefined || v === "" || v === 0 ? null : Number(v));
-    const req = { instrument_id: inp.instrument_id, side: inp.side, type: inp.type, qty: inp.qty === null || inp.qty === undefined || inp.qty === "" ? 0 : parseInt(inp.qty, 10),
+    const req = { instrument_id: inp.instrument_id, side: inp.side, type: inp.type, qty: inp.qty === null || inp.qty === undefined || inp.qty === "" ? 0 : Number(inp.qty),
       limit_price: num(inp.limit_price), stop_price: num(inp.stop_price), tif: inp.tif || "DAY" };
     if (inp.limit_offset_bps != null && (req.type === "LMT" || req.type === "STP")) {
       const px = round((this._last[req.instrument_id] || 0) * (1 + Number(inp.limit_offset_bps) / 10000), 2);
@@ -630,11 +713,13 @@ export class Engine {
   do_replace(inp) {
     const old = this.oms.orders.get(inp.order_id);
     if (!old || !WORKING.includes(old.status)) return { ok: false, error: "order not working" };
-    this.oms.cancel(this.tick, old.id, "REPLACED");
-    const req = { instrument_id: old.instrument_id, side: old.side, qty: parseInt(inp.qty || old.qty - old.filled, 10), type: old.type,
-      limit_price: inp.limit_price ? Number(inp.limit_price) : old.limit_price, stop_price: old.stop_price, tif: old.tif, source: old.source,
+    const req = { instrument_id: old.instrument_id, side: old.side, qty: Number(inp.qty ?? old.qty - old.filled), type: old.type,
+      limit_price: inp.limit_price != null ? Number(inp.limit_price) : old.limit_price, stop_price: old.stop_price, tif: old.tif, source: old.source,
       alert_key: old.alert_key, replaces: old.id, approved_by: inp.user };
     if (inp.limit_offset_bps != null && old.type === "LMT") req.limit_price = round((this._last[old.instrument_id] || 0) * (1 + Number(inp.limit_offset_bps) / 10000), 2);
+    const reasons = this.check(req, old.id);
+    if (reasons.length) return {ok:false,reasons}; // retain the original order if replacement validation fails
+    this.oms.cancel(this.tick, old.id, "REPLACED");
     return this._submit(req);
   }
   do_kill(inp) {
@@ -674,7 +759,7 @@ export class Engine {
   }
   positions() {
     return [...this.oms.positions.values()].map((p) => {
-      const lp = this._last[p.instrument_id] || 0;
+      const lp = this._last[p.instrument_id] || p.avg_cost;
       return { ...p, last: lp, unrealized: p.qty ? round((lp - p.avg_cost) * p.qty, 2) : 0 };
     });
   }

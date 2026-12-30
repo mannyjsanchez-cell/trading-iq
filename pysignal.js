@@ -58,7 +58,10 @@ export function historyFromScenario(sc) {
 
 export async function runPythonSignal({ code, scenario, history, budgetMs = 500, onStatus = () => {} }) {
   const t0 = performance.now();
-  if (!worker) fresh();
+  if(scenario.source!=="synthetic")throw Error("Custom Python is gated to synthetic data");
+  if(typeof code!=="string"||code.length>200000||budgetMs!==500)throw Error("Invalid strategy source or budget");
+  fresh(); // no state from a previous user strategy survives
+  try {
   if (!ready) {
     onStatus("Loading Python in your browser (about 12 MB the first time, then cached)…");
     await ask({ type: "init", base: PYODIDE_BASE }, "ready", INIT_MS);
@@ -75,7 +78,9 @@ export async function runPythonSignal({ code, scenario, history, budgetMs = 500,
   const res = await ask({ type: "eval", batches: rec.batches, budgetMs }, "done", STALL_MS, (m) => {
     if (m.type === "progress" && (m.i - last >= 10 || m.i === 0)) { last = m.i; onStatus(`Running your signal: minute ${m.i + 1} of ${m.n}…`); }
   });
+  if(!Array.isArray(res.results)||res.results.length!==rec.batches.length)throw Error("Invalid worker result count");
   const errors = res.results.filter((r) => r.error);
   return { signal: new ReplaySignal(loaded.name, loaded.version, res.results, sha256(code)), name: loaded.name, version: loaded.version,
     batches: rec.batches.length, errors: errors.length, firstError: errors[0]?.error || null, ms: Math.round(performance.now() - t0) };
+  } finally { worker?.terminate();worker=null;ready=false; }
 }
