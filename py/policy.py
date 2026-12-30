@@ -16,7 +16,7 @@ _ATTRS = set("""name version requires order_qty threshold lookback limit_offset_
 universe sessions minute_volumes split_factor instrument_id minute_index session_date
 bar_start_utc bar_end_utc open high low close volume source seq received_at_utc
 late stale halted corrections last_price minute_label calendar_version as_of_utc
-get setdefault append extend pop items values keys copy count index add discard update
+get setdefault append extend pop items values keys copy count index add discard update join
 baseline sha256 encode hexdigest sqrt log exp floor ceil isfinite fabs
 score status alert explanation suggested_order signal_name signal_version inputs_digest late_data
 qty side order_type limit_price stop_price tif rationale""".split())
