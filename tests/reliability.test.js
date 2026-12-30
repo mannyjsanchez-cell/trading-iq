@@ -56,3 +56,23 @@ test("full deterministic replay",()=>{
  assert.deepEqual(e.summary().feed_stats,{duplicates:30,corrections:5,late:7,stale_events:7});
  assert.equal(e.audit.verify().ok,true);
 });
+
+test("working orders cannot fill on a halt or stale gap; invalid inputs blocked",()=>{
+ const sc=fixture("reference"), iid="TIQ-0001";
+ sc.halts[iid]=[1,1];sc.arrivals=sc.arrivals.filter(a=>!(a[1]===0&&(a[2]===1||a[2]===2)));
+ sc.quotes[iid]=[[10,100,10.01,100],[10,100,10.01,100],[10,100,10.01,100],[10,100,10.01,100]];
+ // Construct known-price bars while preserving all chronology.
+ for(const a of sc.arrivals)if(a[1]===0){a[4]=a[5]=a[6]=a[7]=10;}
+ const e=new Engine(sc);e.step();
+ assert.equal(e.submit("order",{instrument_id:iid,side:"BUY",type:"MKT",qty:1.5}).ok,false);
+ const r=e.submit("order",{instrument_id:iid,side:"BUY",type:"LMT",qty:200,limit_price:10.05});
+ assert.equal(r.ok,true);assert.equal(r.order.filled,100);
+ e.step();assert.equal(r.order.filled,100);assert.equal(e.marketView(iid).halted,true);
+ e.step();assert.equal(r.order.filled,100);assert.equal(e.marketView(iid).stale,true);
+});
+test("output provenance and three consecutive errors fail closed",()=>{
+ const sc=fixture("reference");
+ const signal={name:"bad",version:"1",warmup:()=>null,onBarClose:(_s,b)=>b.length?[{instrument_id:"SPOOF"}]:[]};
+ const e=new Engine(sc,{signal});e.runToEnd();
+ assert.equal(e.runner.disabled,true);assert.equal(e.alertOrder.length,0);
+});

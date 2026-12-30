@@ -27,6 +27,18 @@ try{
  await page.locator("#btnStep").waitFor();
  assert.equal(await page.locator("#dataBadge").textContent(),"SYNTHETIC");
  assert.deepEqual(errors,[]);
+ await context.setOffline(false);
+ const result=await page.evaluate(async()=>{
+  const {runPythonSignal}=await import("./pysignal.js"),{Engine}=await import("./engine.js");
+  const scenario=await(await fetch("./data/reference.json")).json(),history=(await(await fetch("./data/reference_history.json")).json()).instruments;
+  const code=(await(await fetch("./py/rel_cum_volume.py")).text()).replace("from ..contract import","from tradingiq.contract import");
+  const r=await runPythonSignal({code,scenario,history});const e=new Engine(scenario,{signal:r.signal});e.runToEnd();
+  let denied=false;try{await runPythonSignal({code:"import js",scenario,history})}catch(err){denied=/Import not allowed/.test(err.message)}
+  const loop=code.replace("        for c in ctx.corrections:", "        while True:\n            pass\n        for c in ctx.corrections:");
+  let stopped=false;try{await runPythonSignal({code:loop,scenario,history})}catch(err){stopped=/stopped responding/.test(err.message)}
+  return {alerts:e.summary().alerts,errors:r.errors,denied,stopped};
+ });
+ assert.deepEqual(result.alerts,[["FCTA",2,2.1,false],["FCTB",3,2,true]]);assert.equal(result.errors,0);assert.equal(result.denied,true);assert.equal(result.stopped,true);
  await context.close();
  const ios=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"});
  const p=await ios.newPage();await p.goto("http://127.0.0.1:8765/",{waitUntil:"networkidle",timeout:60000});

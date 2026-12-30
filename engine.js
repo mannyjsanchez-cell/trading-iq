@@ -151,7 +151,7 @@ export function loadScenario(j) {
     const iid = ids[k];
     if (!iid || !Number.isInteger(t) || t < 0 || t > j.n_minutes + 60 || !Number.isInteger(m) || m < 0 || m >= j.n_minutes || m > t || !Number.isInteger(recv) || recv < m || recv > t) throw new Error("Invalid arrival chronology");
     const [st, en] = cal.barTimes(j.session_date, m);
-    const recvAt = cal.barTimes(j.session_date, recv)[1].slice(0, -3) + "02Z";
+    const recvAt = cal.barTimes(j.session_date, recv)[1];
     const b = { instrument_id: iid, minute_index: m, bar_start_utc: st, bar_end_utc: en, open: o, high: h, low: l, close: c,
       volume: v, source: src || j.bar_source || j.source, seq, received_at_utc: recvAt };
     if (!arrivals.has(t)) arrivals.set(t, []);
@@ -438,6 +438,7 @@ class PaperOMS {
       // No fills using stale, halted, pre-open, or non-current quotes.
       if (!m.ready || m.stale || m.halted || !raw || !Number.isFinite(m.last) || m.last <= 0) continue;
       if (o.side === "SELL_SHORT" && m.rule201 && (o.type !== "LMT" || o.limit_price <= m.bid)) continue;
+      if (o.side === "SELL_SHORT" && this.positionQty(o.instrument_id)>0) { this.cancel(tick,o.id,"CLOSE_LONG_BEFORE_SHORT"); continue; }
       if (o.side === "SELL" && this.positionQty(o.instrument_id) <= 0) { this.cancel(tick,o.id,"POSITION_UNAVAILABLE"); continue; }
       const q = {...raw};
       for (const k of ["bid","ask"]) {
@@ -568,11 +569,12 @@ export class Engine {
     const late = this.norm.lateIds(), last = this._last;
     const calv = sc.calendar_version || cal.version;
     let evaluated = 0;
+    if(!ready.size && corrections.length)ready.set(Math.min(t,sc.n_minutes-1),[]);
     for (const m of [...ready.keys()].sort((a, b) => a - b)) {
       const halted = new Set(this.universe.filter((i) => this.norm.isHalted(i, m)));
       const bars = ready.get(m); evaluated += bars.length;
       for (const b of bars) last[b.instrument_id] = b.close;
-      const ctx = { session_date: sc.session_date, minute_index: m, as_of_utc: cal.barTimes(sc.session_date, m)[1], calendar_version: calv,
+      const ctx = { session_date: sc.session_date, minute_index: m, as_of_utc: this.asOf(t), calendar_version: calv,
         late, stale: this.norm.staleIds(), halted, last_price: {...last}, corrections, minute_label: cal.label(m + 1) };
       corrections = [];
       for (const o of this.runner.evaluate(bars, ctx, t)) {

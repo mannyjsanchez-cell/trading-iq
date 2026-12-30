@@ -18,9 +18,13 @@ jobs:
           node --version
           python3 --version
       - name: Engine and data regression
-        run: npm test
+        run: |
+          npm test
+          node tests/release.mjs
       - name: Python strategy policy
-        run: python3 tests/test_policy.py
+        run: |
+          python3 tests/test_policy.py
+          node tests/parity.mjs
       - name: Install pinned browser test dependency
         run: npm install --no-save --package-lock=false playwright@1.51.1 && npx playwright install --with-deps chromium
       - name: Mobile web app checks

@@ -1,7 +1,7 @@
 // Versioned, allow-listed static app shell only. Never cache provider requests, credentials,
 // custom strategy input, or licensed data. Update activates only after old tabs close.
 const CACHE="trading-iq-shell-v0.5.0";
-const FILES=["./","./index.html","./app.css","./app.js","./engine.js","./data.js","./journal.js","./install.js","./manifest.webmanifest","./icon.svg","./icons/icon-192.png","./icons/icon-512.png","./data/demo.json","./data/reference.json","./data/demo_history.json","./data/reference_history.json","./pysignal.js","./pysignal-worker.js","./py/contract.py","./py/example_signal.py","./py/rel_cum_volume.py","./py/harness.py","./py/policy.py"];
+const FILES=["./","./index.html","./app.css","./app.js","./engine.js","./data.js","./journal.js","./install.js","./manifest.webmanifest","./release.json","./icon.svg","./icons/icon-192.png","./icons/icon-512.png","./data/demo.json","./data/reference.json","./data/demo_history.json","./data/reference_history.json","./pysignal.js","./pysignal-worker.js","./py/contract.py","./py/example_signal.py","./py/rel_cum_volume.py","./py/harness.py","./py/policy.py"];
 const paths=new Set(FILES.map(x=>new URL(x,self.registration.scope).pathname));
 self.addEventListener("install",event=>event.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(FILES.map(x=>new Request(new URL(x,self.registration.scope),{cache:"reload",credentials:"same-origin"})));})()));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith("trading-iq-shell-")&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));

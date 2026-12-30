@@ -514,14 +514,16 @@ let running = false;
 async function runCustom(code, auto) {
   if (running || !scn) return;
   if(scn.source!=="synthetic"){ $("sMsg").textContent="Custom Python is limited to synthetic data until independent sandbox and licensed-data validation.";return; }
+  const target=scn;
   running = true; $("sRun").disabled = true;
   const say = (t, cls = "") => { $("sMsg").className = "result " + cls; $("sMsg").textContent = t; if (auto || $("signalModal").classList.contains("hidden")) banner(t, cls === "bad"); };
   try {
     const { runPythonSignal } = await import("./pysignal.js");
-    const r = await runPythonSignal({ code, scenario: scn, history: await historyFor(scn), onStatus: (t) => say(t) });
+    const r = await runPythonSignal({ code, scenario: target, history: await historyFor(target), onStatus: (t) => say(t) });
+    if(scn!==target)throw Error("Replay changed while the strategy was running; results discarded");
     custom = { code, name: r.name, version: r.version };
     closeSheet("signalModal");
-    start(scn, r.signal);
+    start(target, r.signal);
     say(`Your signal ${r.name} v${r.version} ran on ${r.batches} minutes in ${(r.ms / 1000).toFixed(1)} s${r.errors ? `, with ${r.errors} error minutes (first: ${r.firstError})` : ""}. Press Play.`, r.errors ? "bad" : "ok");
     setTimeout(() => banner(""), r.errors ? 15000 : 7000);
   } catch (e) {
