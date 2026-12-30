@@ -1,1 +1,12 @@
-import {createHash} from "node:crypto";import {readFileSync} from "node:fs";import assert from "node:assert/strict";const release=JSON.parse(readFileSync("release.json","utf8"));for(const [path,digest] of Object.entries(release.assets))assert.equal(createHash("sha256").update(readFileSync(path)).digest("hex"),digest,path);console.log("Release fingerprint verified: "+release.version+" "+Object.keys(release.assets).length+" assets");
+import {createHash} from "node:crypto";
+import {readFileSync} from "node:fs";
+import assert from "node:assert/strict";
+const release=JSON.parse(readFileSync("release.json","utf8"));
+const worker=readFileSync("sw.js","utf8");
+const shell=JSON.parse(worker.match(/const FILES=(\[[^\n]+\]);/)[1]);
+const required=new Set(["sw.js",...shell.filter(p=>p!=="./"&&p!=="./release.json").map(p=>p.replace(/^\.\//,""))]);
+for(const path of required)assert(Object.hasOwn(release.assets,path),"Missing release fingerprint: "+path);
+assert(!Object.hasOwn(release.assets,"release.json"),"The manifest cannot hash itself");
+assert.deepEqual(Object.keys(release.deployment_config).sort(),[".nojekyll","CNAME"]);
+for(const [path,digest] of Object.entries({...release.assets,...release.deployment_config}))assert.equal(createHash("sha256").update(readFileSync(path)).digest("hex"),digest,path);
+console.log("Release fingerprint verified: "+release.version+" "+Object.keys(release.assets).length+" runtime assets plus two Git-only deployment configuration files; complete offline shell covered.");
