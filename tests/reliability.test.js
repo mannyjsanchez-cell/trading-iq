@@ -76,3 +76,16 @@ test("output provenance and three consecutive errors fail closed",()=>{
  const e=new Engine(sc,{signal});e.runToEnd();
  assert.equal(e.runner.disabled,true);assert.equal(e.alertOrder.length,0);
 });
+
+test("Rule 201 restriction persists after rebound and short orders cannot take the bid",()=>{
+ const sc=fixture("reference"), iid="TIQ-0001";sc.prior_close[iid]=10.5;
+ const closes=[10,9.4,10.2,10.2];
+ for(const a of sc.arrivals)if(a[1]===0){a[4]=a[5]=a[6]=a[7]=closes[a[2]];}
+ sc.quotes[iid]=closes.map(p=>[p-0.01,100,p+0.01,100]);
+ const e=new Engine(sc);e.step();
+ const r=e.submit("order",{instrument_id:iid,side:"SELL_SHORT",type:"LMT",qty:10,limit_price:10.05});
+ assert.equal(r.ok,true);assert.equal(r.order.filled,0);
+ e.step();assert.equal(e.marketView(iid).rule201,true);
+ e.step();assert.equal(r.order.filled,0);
+ assert.equal(e.submit("order",{instrument_id:iid,side:"SELL_SHORT",type:"MKT",qty:10}).ok,false);
+});

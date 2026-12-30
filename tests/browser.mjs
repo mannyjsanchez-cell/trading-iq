@@ -12,6 +12,15 @@ try{
  await page.goto("http://127.0.0.1:8765/",{waitUntil:"networkidle",timeout:60000});
  await page.locator("#welcomeGo").click();
  await page.locator("#btnStep").click();
+ await page.locator("#alerts .alert[data-id=\"TIQ-0035\"]").click();
+ await page.locator("#tabs button[data-v=\"ticket\"]").click();
+ await page.locator("#tQty").fill("1500");await page.locator("#tApprove").click();
+ assert.match(await page.locator("#tResult").textContent(),/P-000001 PARTIAL.*filled 1000/);
+ await page.reload({waitUntil:"networkidle",timeout:60000});
+ await page.locator("#tabs button[data-v=\"orders\"]").click();
+ await page.waitForFunction(()=>document.querySelector("#sub-blotter")?.textContent.includes("P-000001"));
+ assert.match(await page.locator("#sub-blotter").textContent(),/PARTIAL.*P-000001.*filled 1,000/s);
+ await page.locator("#btnKill").click();assert.match(await page.locator("#sub-blotter").textContent(),/CANCELED/);
  await page.locator("#btnData").click();
  await page.locator("#installApp").click();
  assert.match(await page.locator("#installStatus").textContent(),/install|home screen/i);
