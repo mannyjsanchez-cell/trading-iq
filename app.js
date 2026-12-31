@@ -5,6 +5,7 @@ import "./install.js";
 import {initResearch} from "./research-ui.js";
 import {initStudio} from "./studio.js";
 import {initTerminal} from "./terminal.js";
+import {initPortfolio} from "./portfolio-ui.js";
 export const RELEASE="0.7.0"; // site release; the engine and journal contract stays at VERSION
 import { PROVIDERS, keys, loadMarket, lastSession, etToday, DataError } from "./data.js";
 
@@ -104,8 +105,10 @@ const openChart=iid=>{pick(iid,null,true);if(wide())$("v-chart").scrollIntoView(
 let toastTimer=null;
 function toast(text){$("toast").textContent=text;$("toast").classList.remove("hidden");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.add("hidden"),6000);}
 const studio=initStudio({getEngine:()=>E,getScenario:()=>scn,getSelected:()=>sel,label:et,select:openChart,toast});
-const terminal=initTerminal({getEngine:()=>E,pick:openChart,favs:()=>studio.favs()});
-const research=initResearch({getEngine:()=>E,getScenario:()=>scn,pick:openChart,views:terminal});
+const planner=initPortfolio({getEngine:()=>E,getScenario:()=>scn,pick:openChart,openData:()=>openData(),toast});
+const terminal=initTerminal({getEngine:()=>E,pick:openChart,favs:()=>studio.favs(),planned:planner.has});
+const research=initResearch({getEngine:()=>E,getScenario:()=>scn,pick:openChart,views:{...terminal,pf:()=>planner.render()}});
+$("openPortfolio").onclick=()=>{if(!wide())show("research");research.select("pf");if(wide())$("v-research").scrollIntoView({block:"start"});};
 $("openResearch").onclick=()=>{if(wide()){$("v-research").scrollIntoView({block:"start"});research.render();}else show("research");};
 
 let lastOrders = 0;
@@ -450,6 +453,7 @@ document.querySelectorAll(".modal").forEach((m) => m.addEventListener("click", (
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { document.querySelectorAll(".modal:not(.hidden)").forEach((m) => closeSheet(m.id)); return; }
   if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+  if (document.activeElement.closest("button, summary, #studio, .modal")) return; // let focused controls keep their own keys
   if (e.key === " ") { e.preventDefault(); $("btnPlay").click(); }
   if (e.key === "ArrowRight") { e.preventDefault(); $("btnStep").click(); }
 });

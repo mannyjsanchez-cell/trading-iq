@@ -2,7 +2,7 @@
 import {technicals,treemap,resample} from './indicators.js';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(x,d=2)=>Number.isFinite(x)?x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
-export function initTerminal({getEngine,pick,favs}){
+export function initTerminal({getEngine,pick,favs,planned=()=>false}){
  let tiles=[],memo={head:null,rows:[]};
  function readings(e){if(memo.head!==e.audit.head||memo.e!==e)memo={e,head:e.audit.head,rows:e.universe.map(i=>technicals(e.instrument(i)))};return memo.rows;}
  function canvas(c){const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return null;const d=Math.min(devicePixelRatio||1,2);c.width=Math.round(w*d);c.height=Math.round(h*d);const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);return {x,w,h};}
@@ -15,7 +15,7 @@ export function initTerminal({getEngine,pick,favs}){
   const up=rows.filter(r=>r.change>0).length;$('hmStatus').textContent=`${rows.length} symbols: ${up} up, ${rows.filter(r=>r.change<0).length} down vs prior close. Grey tiles have stale, late or halted data. Select a tile to open its chart.`;
  }
  function tech(e){
-  const f=$('tcFilter').value,s=$('tcSort').value,rows=readings(e).filter(r=>f==='ALL'||f==='FAV'&&favs().includes(r.instrument_id)||!r.flagged&&(f==='UP'&&r.trend==='UP'&&r.vwap_gap>0||f==='DOWN'&&r.trend==='DOWN'&&r.vwap_gap<0||f==='HOT'&&r.rsi!==null&&r.rsi>=70||f==='COLD'&&r.rsi!==null&&r.rsi<=30));
+  const f=$('tcFilter').value,s=$('tcSort').value,rows=readings(e).filter(r=>f==='ALL'||f==='PF'&&planned(r.instrument_id)||f==='FAV'&&favs().includes(r.instrument_id)||!r.flagged&&(f==='UP'&&r.trend==='UP'&&r.vwap_gap>0||f==='DOWN'&&r.trend==='DOWN'&&r.vwap_gap<0||f==='HOT'&&r.rsi!==null&&r.rsi>=70||f==='COLD'&&r.rsi!==null&&r.rsi<=30));
   rows.sort((a,b)=>{if(s==='ticker')return a.ticker<b.ticker?-1:1;const p=a[s],q=b[s];if(p===null||q===null)return p===q?0:p===null?1:-1;return q-p||(a.ticker<b.ticker?-1:1);});
   $('tcStatus').textContent=`${rows.length} of ${e.universe.length} symbols`;
   $('tcRows').innerHTML=rows.length?`<table><thead><tr>${['Symbol','Price','Change %','vs VWAP %','RSI 14','EMA 9 vs 21','ATR %','Flags'].map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><td><button type="button" class="ghost" data-rpick="${esc(r.instrument_id)}">${esc(r.ticker)}</button></td><td>${fmt(r.last)}</td><td class="${r.change>=0?'pos':'neg'}">${fmt(r.change)}</td><td>${fmt(r.vwap_gap)}</td><td>${fmt(r.rsi,1)}</td><td>${r.trend===null?'warming up':r.trend==='UP'?'above':r.trend==='DOWN'?'below':'equal'}</td><td>${fmt(r.atr_pct)}</td><td>${r.flagged?'data / halt':''}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">No symbols match at this replay time.</p>';
