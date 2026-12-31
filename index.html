@@ -32,6 +32,7 @@
     <button id="btnEnd" title="Run to the close">End ⏭</button>
     <span class="spacer"></span>
     <span id="feed" class="feed">feed --</span>
+    <button id="btnFind" class="ghost" title="Search symbols (press /)" aria-label="Search symbols">⌕</button>
     <button id="btnData" class="ghost">Data…</button>
   </div>
   <div id="progress"><div></div></div>
@@ -48,15 +49,30 @@
 
   <section id="v-chart" class="panel view">
     <h2><span id="chartTitle">Chart</span> <small id="chartSub"></small></h2>
+    <nav class="subtabs" id="chartMode" aria-label="Chart views"><button type="button" data-mode="studio" class="on">Chart studio</button><button type="button" data-mode="evidence">Signal evidence</button></nav>
+    <div id="studioPane">
+      <div class="st-bar"><div id="stTf" class="st-group" role="group" aria-label="Timeframe"><button type="button" data-tf="1">1m</button><button type="button" data-tf="3">3m</button><button type="button" data-tf="5">5m</button><button type="button" data-tf="15">15m</button><button type="button" data-tf="30">30m</button><button type="button" data-tf="60">60m</button></div>
+        <select id="stType" aria-label="Chart type"><option value="candle">Candles</option><option value="heikin">Heikin-Ashi</option><option value="ohlc">OHLC bars</option><option value="line">Line</option><option value="area">Area</option></select>
+        <select id="stCompare" aria-label="Compare with"></select><button type="button" id="stFav" aria-label="Favourite this symbol">☆</button></div>
+      <div class="st-bar"><div id="stTools" class="st-group" role="group" aria-label="Drawing tools"><button type="button" data-tool="cursor">✥ Move</button><button type="button" data-tool="trend">╱ Trend</button><button type="button" data-tool="level">─ Level</button><button type="button" data-tool="measure">⤢ Measure</button><button type="button" data-tool="erase">⌫ Erase</button></div>
+        <button type="button" id="stOut" aria-label="Zoom out">−</button><button type="button" id="stIn" aria-label="Zoom in">+</button><button type="button" id="stFit">Full day</button><button type="button" id="stNow">Latest</button><button type="button" id="stClear">Clear drawings</button><button type="button" id="stPng">Save image</button></div>
+      <details class="st-layers"><summary>Indicators</summary><div id="stLayers"><label class="inline"><input type="checkbox" data-layer="ema"> EMA 9 / 21</label><label class="inline"><input type="checkbox" data-layer="sma"> SMA 20</label><label class="inline"><input type="checkbox" data-layer="vwap"> Session VWAP</label><label class="inline"><input type="checkbox" data-layer="bb"> Bollinger 20, 2</label><label class="inline"><input type="checkbox" data-layer="vol"> Volume</label><label class="inline"><input type="checkbox" data-layer="rsi"> RSI 14</label><label class="inline"><input type="checkbox" data-layer="macd"> MACD 12 26 9</label><label class="inline"><input type="checkbox" data-layer="atr"> ATR 14</label><label class="inline"><input type="checkbox" data-layer="pct"> Percent axis</label></div></details>
+      <p id="stLegend" class="st-legend"></p>
+      <div class="studiowrap"><canvas id="studio" tabindex="0" role="img" aria-label="Interactive price chart. Arrow keys move the crosshair, plus and minus zoom."></canvas></div>
+      <div class="st-bar st-alertbar"><label>Price alert<input id="stAlertPx" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Price"></label><button type="button" id="stAlertAdd">Add alert</button><div id="stAlerts"></div></div>
+      <p class="fine">Alerts notify you inside the replay and never place orders. Drawings, alerts and favourites are saved on this device for synthetic days only.</p>
+    </div>
+    <div id="evidencePane" class="hidden">
     <div class="chartwrap"><canvas id="chart" aria-label="Price and cumulative volume chart"></canvas></div>
     <div class="legend"><i class="lg l-today"></i>today cum vol <i class="lg l-base"></i>20-session baseline <i class="lg l-band"></i>range <i class="lg l-alert"></i>alert</div>
+    </div>
     <h2>Why it triggered <small>tap a number to see its source bars</small></h2>
     <div id="why" class="why"><p class="muted">Pick a symbol or an alert.</p></div>
   </section>
 
   <section id="v-ticket" class="panel view">
     <h2>Paper ticket <small>every order needs your approval</small></h2>
-    <form id="ticket" autocomplete="off" onsubmit="return false">
+    <form id="ticket" autocomplete="off">
       <label>Symbol<select id="tSym"></select></label>
       <div class="seg" id="tSide"><button type="button" data-v="BUY" class="on">Buy</button><button type="button" data-v="SELL">Sell</button><button type="button" data-v="SELL_SHORT">Short</button></div>
       <div class="two">
@@ -88,12 +104,15 @@
   </section>
   <section id="v-research" class="panel view">
     <div class="research-head"><div><h2>Research workspace</h2><p class="muted small" id="researchSource">Waiting for replay data</p></div><span class="badge paper">PAPER</span></div>
-    <nav class="subtabs" id="researchTabs" aria-label="Research views"><button data-research="screen" class="on">Screener</button><button data-research="market">Market overview</button><button data-research="portfolio">Portfolio risk</button><button data-research="backtest">Backtest lab</button></nav>
+    <nav class="subtabs" id="researchTabs" aria-label="Research views"><button data-research="screen" class="on">Screener</button><button data-research="heat">Heat map</button><button data-research="tech">Technicals</button><button data-research="multi">Multi-chart</button><button data-research="market">Market overview</button><button data-research="portfolio">Portfolio risk</button><button data-research="backtest">Backtest lab</button></nav>
     <div id="r-screen" class="research-sub">
       <p class="small muted">Filter the loaded replay at its current time. This does not change the alert rules or create orders.</p>
       <div class="research-form"><label>Symbol or company<input id="rQuery" type="search" placeholder="Search loaded symbols"></label><label>Status<select id="rStatus"><option value="ALL">All</option><option value="OK">Eligible only</option><option value="ALERT">Alerted</option><option value="ISSUES">Data / risk flags</option></select></label><label>Minimum signal score<input id="rScore" type="number" step="0.1" placeholder="Any"></label><label>Minimum change (%)<input id="rChange" type="number" step="0.1" placeholder="Any"></label><label>Maximum price ($)<input id="rPrice" type="number" min="0.01" step="0.01" placeholder="Any"></label><label>Sort<select id="rSort"><option value="score">Signal score ↓</option><option value="change">Price change ↓</option><option value="price">Price ↑</option><option value="ticker">Ticker A–Z</option></select></label></div>
       <div class="bar"><button type="button" id="rClear" class="ghost">Clear filters</button><button type="button" id="rSavePreset" class="ghost">Save filter preset</button><button type="button" id="rLoadPreset" class="ghost">Load preset</button><span id="rScreenStatus" class="muted small" role="status"></span></div><div id="rScreenRows" class="tablewrap"></div>
     </div>
+    <div id="r-heat" class="research-sub hidden"><div class="bar"><label class="inline">Tile size<select id="hmSize"><option value="dollar">Dollar volume</option><option value="equal">Equal</option></select></label></div><canvas id="heatmap" role="img" aria-label="Heat map of price change by symbol. The Technicals tab lists the same data as a table."></canvas><p id="hmStatus" class="muted small" role="status"></p></div>
+    <div id="r-tech" class="research-sub hidden"><p class="muted small">Readings from released one-minute bars. They describe the replay; they are not buy or sell ratings.</p><div class="bar"><label class="inline">Show<select id="tcFilter"><option value="ALL">All symbols</option><option value="FAV">Favourites</option><option value="UP">EMA 9 above 21 and above VWAP</option><option value="DOWN">EMA 9 below 21 and below VWAP</option><option value="HOT">RSI 70 or higher</option><option value="COLD">RSI 30 or lower</option></select></label><label class="inline">Sort<select id="tcSort"><option value="change">Change %</option><option value="rsi">RSI</option><option value="vwap_gap">vs VWAP</option><option value="atr_pct">ATR %</option><option value="ticker">Ticker</option></select></label><span id="tcStatus" class="muted small" role="status"></span></div><div id="tcRows" class="tablewrap"></div></div>
+    <div id="r-multi" class="research-sub hidden"><div class="bar"><label class="inline">Charts<select id="mcCount"><option>4</option><option selected>6</option><option>9</option><option>12</option></select></label><span class="muted small">Favourites first, then the ranked watchlist. 5-minute bars.</span></div><div id="mcGrid"></div></div>
     <div id="r-market" class="research-sub hidden"><p class="muted small">Replay-derived market breadth and movers, not an external live news or fundamental feed. Delayed, halted, and unqualified bars excluded from movers and breadth.</p><div id="rMarketStats"></div></div>
     <div id="r-portfolio" class="research-sub hidden"><p class="muted small">Current simulated account, marked to last evaluated close. Stale or halted marks are flagged and may not be executable.</p><div id="rPortfolioStats"></div></div>
     <div id="r-backtest" class="research-sub hidden"><p class="muted small">Test the built-in relative-volume rule on the loaded synthetic day, using a separate simulated account. Entry is at the next bar close; exits use a configurable hold period. No change to your session. One day does not establish strategy performance.</p>
@@ -114,6 +133,9 @@
 
 <footer class="foot">Free educational software. Paper trading only: no real orders. Not investment advice. Synthetic data is fictional; real data is fetched in your browser with your own key and never leaves it except to the provider. <a href="https://opensource.org/license/mit" rel="noopener">MIT licence</a>.</footer>
 
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<div id="finder" class="modal hidden" role="dialog" aria-modal="true" aria-label="Find a symbol"><div class="box"><div class="sheethead"><button type="button" class="back" data-fdclose>‹ Back</button><span class="sheettitle">Find a symbol</span><button type="button" class="x" data-fdclose aria-label="Close">✕</button></div><input id="fdQuery" type="search" placeholder="Symbol or company" autocapitalize="characters" autocomplete="off" aria-label="Symbol or company"><div id="fdRows" class="list"></div></div></div>
+
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="box"><div class="sheethead"><button type="button" class="back" data-close aria-label="Back to the replay">‹ Back</button><span class="sheettitle">Source bars</span><button type="button" class="x" data-close aria-label="Close">✕</button></div><div id="modalBody"></div></div></div>
 
 <div id="dataModal" class="modal hidden" role="dialog" aria-modal="true"><div class="box">
@@ -128,7 +150,7 @@
   </div>
   <h3>Or real prices, with your own free key</h3>
   <p class="muted small">Trading IQ ships no market data. Your browser downloads closed one-minute historical bars with your key. Real-data sessions are not persisted or used by custom Python; market data is not licensed by Trading IQ. Quotes and fills are modelled. Paper only.</p>
-  <form id="dForm" autocomplete="off" onsubmit="return false">
+  <form id="dForm" autocomplete="off">
     <label>Provider<select id="dProvider"></select></label>
     <p id="dNote" class="muted small"></p>
     <div id="dKeys"></div>
@@ -151,7 +173,7 @@
   <div class="sheethead"><button type="button" class="back" data-close aria-label="Back to the replay">‹ Back</button><span class="sheettitle">Your signal</span><button type="button" class="x" data-close aria-label="Close">✕</button></div>
   <h3>Your own Python signal</h3>
   <p class="muted small">Write a signal the same way as for the desktop app (contract v1: a class with <code>name</code>, <code>version</code>, <code>warmup()</code> and <code>on_bar_close()</code> returning <code>SignalOutput</code>). It runs on the replay that is loaded now, with the same alerts, "why" panel, paper ticket and audit log. Python runs inside your browser; your code never leaves this device.</p>
-  <form id="sForm" autocomplete="off" onsubmit="return false">
+  <form id="sForm" autocomplete="off">
     <div class="bar"><label class="ghost button filebtn">Open .py file<input id="sFile" type="file" accept=".py,text/x-python,text/plain" hidden></label><button id="sExample" type="button" class="ghost">Example</button><button id="sBuiltin" type="button" class="ghost">Built-in in Python</button></div>
     <textarea id="sCode" rows="14" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" placeholder="from tradingiq.contract import OrderIntent, Requirements, SignalOutput&#10;&#10;class MySignal:&#10;    name = &quot;my_signal&quot;&#10;    ..."></textarea>
     <label class="inline"><input type="checkbox" id="sRemember"> remember my code on this device</label>

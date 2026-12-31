@@ -3,9 +3,13 @@ import { Engine, cal, WORKING, verifyRecords, VERSION, riskCheck } from "./engin
 import {journalKey,previousJournalKey,makeJournal,readJournal,restoreJournal,scenarioDigest} from "./journal.js";
 import "./install.js";
 import {initResearch} from "./research-ui.js";
+import {initStudio} from "./studio.js";
+import {initTerminal} from "./terminal.js";
+export const RELEASE="0.7.0"; // site release; the engine and journal contract stays at VERSION
 import { PROVIDERS, keys, loadMarket, lastSession, etToday, DataError } from "./data.js";
 
 const $ = (id) => document.getElementById(id);
+document.querySelectorAll("form").forEach((f) => f.addEventListener("submit", (e) => e.preventDefault()));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v) ? "—" : Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const int = (v) => (v === null || v === undefined ? "—" : Math.round(v).toLocaleString("en-US"));
@@ -49,7 +53,7 @@ function start(json, signal = null, recovered=null) {
   scn = json; journalDigest=json.source==="synthetic"&&!signal?scenarioDigest(json):null;lastCheckpoint="";
   if(recovered){try{E=restoreJournal(recovered,json);if(readJournal(recovered).version!==VERSION){sessionStorage.setItem(previousJournalKey,recovered);if(storageRead(localStorage,optKey)==="yes")localStorage.setItem(previousJournalKey,recovered);}}catch(e){recoveryBlocked=true;E=new Engine(json);banner("Recovery failed; original journal retained. Use Reset or Import after reviewing it. "+e.message,true);}}else{E=new Engine(json,{user:"you",signal});}
   if(json.source!=="synthetic"||signal) {lastCheckpoint="";$("recoveryStatus").textContent="Real-data and custom-strategy sessions are not persisted; export audit before changing session.";}
-  document.querySelector(".legend").classList.toggle("hidden", !!signal);
+  document.querySelector("#evidencePane .legend").classList.toggle("hidden", !!signal);
   $("sigName").textContent = signal ? `your signal: ${signal.name} v${signal.version} (Python)` : "relative cumulative volume";
   if (!recoveryBlocked && custom && !signal && !recovered && json.source==="synthetic") queueMicrotask(() => runCustom(custom.code, true));
   sel = null; selAlert = null; ticketDirty = false; cursor = null;
@@ -96,7 +100,12 @@ function show(v) {
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => show(b.dataset.v)));
 const wide = () => window.matchMedia("(min-width: 1000px)").matches;
 const visible = (v) => wide() || view === v;
-const research=initResearch({getEngine:()=>E,getScenario:()=>scn,pick:iid=>{pick(iid,null,true);if(wide())$("v-chart").scrollIntoView({block:"start"});}});
+const openChart=iid=>{pick(iid,null,true);if(wide())$("v-chart").scrollIntoView({block:"start"});};
+let toastTimer=null;
+function toast(text){$("toast").textContent=text;$("toast").classList.remove("hidden");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.add("hidden"),6000);}
+const studio=initStudio({getEngine:()=>E,getScenario:()=>scn,getSelected:()=>sel,label:et,select:openChart,toast});
+const terminal=initTerminal({getEngine:()=>E,pick:openChart,favs:()=>studio.favs()});
+const research=initResearch({getEngine:()=>E,getScenario:()=>scn,pick:openChart,views:terminal});
 $("openResearch").onclick=()=>{if(wide()){$("v-research").scrollIntoView({block:"start"});research.render();}else show("research");};
 
 let lastOrders = 0;
@@ -104,7 +113,7 @@ function render(force) {
   if (!E) return;
   renderTop();
   if (visible("watch")) renderWatch();
-  if (visible("chart")) { drawChart(); renderWhy(); }
+  if (visible("chart")) { if (!sel) sel = E.watchlist()[0]?.instrument_id ?? null; studio.render(); if (studio.mode() === "evidence") drawChart(); renderWhy(); } else studio.check();
   if (visible("ticket")) { prefill(); renderTicket(); }
   if (visible("orders")) renderOrders(force);
   const n = E.oms.orders.size;
@@ -292,7 +301,7 @@ function cursorFrom(ev) {
 cv.addEventListener("pointerdown", cursorFrom);
 cv.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || e.buttons) cursorFrom(e); });
 cv.addEventListener("dblclick", () => { if (cursor !== null) sourceBars(sel, cursor); });
-window.addEventListener("resize", () => E && render(true));
+window.addEventListener("resize", () => { if (E) { render(true); if (visible("research")) research.render(true); } });
 
 // ---------------------------------------------------------------- ticket
 function prefill() {
@@ -403,7 +412,7 @@ function renderAbout() {
     <li>Fill model: far touch + ${S.slippage_bps} bp, capped at displayed size; $${S.commission_per_share}/share (min $${S.min_commission}).</li></ul>
     <h3>Signal</h3><p class="small">Relative cumulative volume: today's volume so far ÷ the average volume by the same minute over the last 20 trading days. An alert fires once per symbol per day when it first crosses 2×. Symbols with fewer than 20 days of history show WARMUP; a missing bar pauses the symbol (STALE); late data shows the alert but disables the one-click order.</p>
     <h3>Privacy</h3><p class="small">No accounts, cookies, analytics or server. Keys stay in this tab unless you tick "remember", which saves them in this browser's local storage; "Forget saved keys" removes them.</p>
-    <p class="small muted">Trading IQ ${esc(VERSION)} · MIT licence.</p>`;
+    <p class="small muted">Trading IQ ${esc(RELEASE)} (engine ${esc(VERSION)}) · MIT licence.</p>`;
 }
 $("sub-blotter").addEventListener("click", (e) => {
   const c = e.target.dataset.cancel, rp = e.target.dataset.replace;

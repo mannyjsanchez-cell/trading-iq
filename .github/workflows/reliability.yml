@@ -1,7 +1,7 @@
-name: Trading IQ v0.6 reliability
+name: Trading IQ reliability
 on:
   push:
-    branches: ['development/v0.6-research']
+    branches: ['development/v0.6-research', 'development/v0.7-terminal']
   pull_request:
     branches: [main]
 permissions:
@@ -32,6 +32,8 @@ jobs:
         run: npm install --no-save --package-lock=false playwright@1.62.1 && npx playwright install --with-deps chromium webkit
       - name: Mobile web app checks
         run: node tests/browser.mjs
+      - name: Chart studio and discovery views
+        run: node tests/terminal.mjs
       - name: Cross-engine mobile and release migration
         run: |
           export TIQ_BASELINE_DIR="$RUNNER_TEMP/tiq-v05"

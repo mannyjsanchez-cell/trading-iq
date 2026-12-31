@@ -1,9 +1,9 @@
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "mode": "PAPER",
   "assets": {
-    "app.css": "f8534edaacc725450eabf1310c4bc2bea8fe6b1934fea2ea6ace26813472a9db",
-    "app.js": "6820957e5406dde76ee54dda82c096c322a371efe57f05ad785eedd8934882a1",
+    "app.css": "8a5b28c172ea0904e3e2623ee358d022c4b4df071d165ef2abaab5c6434614e1",
+    "app.js": "e8c937173d024d73a7fe4a01aa670055ce83f5b059cee6942ba96af02677a9e0",
     "backtest-worker.js": "b586953c0c37bd8c4bb77e4f92b3634cdd100414f10eef6b0af4d318e3bedb89",
     "data.js": "1f55af762f4e28bfa87b7e161e94301e476700df83788b8b210af05a89953ed0",
     "data/demo.json": "8ca0abba7a0416679ed56466472c2ad9ab9c5c2d61c0beb94a47f2a262afabb6",
@@ -14,7 +14,8 @@
     "icon.svg": "02f657bf012e87158b4268fcfd160c7b1ed0c8c2cc221c1d6f7a2fd6cfbec8f6",
     "icons/icon-192.png": "9a731d29749295accc975e25c1df96aefea80f41bbf741c5896a52fa0ab32e12",
     "icons/icon-512.png": "e67a9afb9b540616461883f90e6a01ce9e21696a3ac7d27f69c6043f3e33f1a9",
-    "index.html": "fed799a8f71c83fdf533bb211e16b6c7bbd857a9026dc5906ab578005e43ac46",
+    "index.html": "a0e8532f0b6d1c27a94312a2d55420a003d5c5b547d660eb327915270c7f08f2",
+    "indicators.js": "10c79e844dbad4c05f16797b89de1ab89960d9a0c3f14b81740e1029482e5a00",
     "install.js": "7e6f758619767b35fb384e600ffb2d49a831020280367d8c19247630f0a77de5",
     "journal.js": "7248e89f2b577814e2f34d93038c3c8d2c2193a977ebbcc61b0eaeeeaeaa8a1a",
     "manifest.webmanifest": "3e6c0dc5faf62d16312be810aa2c5f8c1ef47e16f07b90fa5be50d58a9b5d736",
@@ -25,9 +26,11 @@
     "py/rel_cum_volume.py": "1b3ba183a53351f8670bd09916162afc40a0f098edfff561fb37439cf59ca6b1",
     "pysignal-worker.js": "f0d315cd124dcaa9c7f039af8275988c4d789543a40af76f3e1b5e0bd4dc4350",
     "pysignal.js": "3155921c24bddd95f162a257d7251ef54681b9061b56749ff63fc84f3f0e3524",
-    "research-ui.js": "9de044b7fc528fee026f23642bfcc614b651d44986d9707b9d8f5a2b191d65b9",
+    "research-ui.js": "3f87670593125b65b1dff96aed7025e9b5cd9d91bb6b2e0d98ebe02d2b067c0d",
     "research.js": "391270c4b2c5297f86db25868f2eb11b3bd173a1d9cb622938d8bb62429f053c",
-    "sw.js": "c5d290d51b4720395865601361fb77d1a4e6dbcc87b4e10e7507f1a7db51ee4e"
+    "studio.js": "82e14a0de13b6d2998d83b89eb219677ebfd7c77890f805eab01c28e9aa05aea",
+    "sw.js": "33b82a3289edbeb89fca3f14d100893d6f5b468b798c0048271726fc37ca6360",
+    "terminal.js": "193a05b6c1bfe46c0fad289a077b5ebc30b42bf9473bd42e84237df6fe531ded"
   },
   "deployment_config": {
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

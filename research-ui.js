@@ -7,7 +7,7 @@ const flags=r=>[r.status,r.late?'LATE':'',r.halted?'HALT':'',r.rule201?'201':'',
 const val=id=>$(id).value===''?null:Number($(id).value);
 const currentOptions=()=>({query:$('rQuery').value,status:$('rStatus').value,sort:$('rSort').value,minScore:val('rScore'),minChange:val('rChange'),maxPrice:val('rPrice')});
 const presetKey='tiq.research.filter.v1';
-export function initResearch({getEngine,getScenario,pick}){
+export function initResearch({getEngine,getScenario,pick,views={}}){
  let tab='screen',worker=null,timeout=null,result=null,runScenario=null,lastRender='';
  function screenView(e){try{const rows=screen(e.watchlist(),currentOptions());$('rScreenStatus').textContent=`${rows.length} of ${e.universe.length} symbols`;$('rScreenRows').innerHTML=rows.length?table(['Symbol','Score','Price','Change %','Status'],rows.map(r=>[symbol(r),fmt(r.score),fmt(r.last),fmt(r.change),esc(flags(r))])):'<p class="muted">No symbols match these filters.</p>';}catch(err){$('rScreenStatus').textContent=err.message;$('rScreenRows').textContent='';}}
  function render(force=false){const e=getEngine(),sc=getScenario();if(!e||!sc)return;const key=tab+'|'+sc.name+'|'+e.audit.head+'|'+JSON.stringify(currentOptions());if(!force&&key===lastRender)return;lastRender=key;
@@ -15,6 +15,7 @@ export function initResearch({getEngine,getScenario,pick}){
   if(result&&runScenario!==sc){result=null;$('btResult').textContent='';$('btEquity').classList.add('hidden');$('btExport').disabled=true;$('btStatus').textContent='Scenario changed; run a new backtest.';}
   if(worker&&runScenario!==sc)finish('Scenario changed; backtest canceled.');
   $('btRun').disabled=!!worker||sc.source!=='synthetic';if(sc.source!=='synthetic'&&!worker)$('btStatus').textContent='Backtest is available only on the built-in synthetic demo and blueprint.';
+  if(Object.hasOwn(views,tab))views[tab](e);
   if(tab==='screen')screenView(e);
   if(tab==='market'){const m=marketSnapshot(e.watchlist());const movers=rs=>rs.length?table(['Symbol','Change %','Price'],rs.map(r=>[symbol(r),fmt(r.change),fmt(r.last)])):'<p class="muted">None at this replay time.</p>';$('rMarketStats').innerHTML=stats([['Eligible',m.eligible+'/'+m.universe],['Advancing',m.up],['Declining',m.down],['Unchanged',m.flat],['Excluded',m.excluded],['Alerts',m.alerts],['Stale',m.stale],['Halted',m.halted],['Late',m.late]])+`<div class="research-two"><div><h3>Top gainers</h3>${movers(m.gainers)}</div><div><h3>Top losers</h3>${movers(m.losers)}</div></div>`;}
   if(tab==='portfolio'){const p=portfolio(e);$('rPortfolioStats').innerHTML=stats([['Equity ($)',fmt(p.equity)],['Net P&L ($)',fmt(p.pnl)],['Cash ($)',fmt(p.cash)],['Buying power ($)',fmt(p.buying_power)],['Gross exposure ($)',fmt(p.gross_exposure)],['Net exposure ($)',fmt(p.net_exposure)],['Gross / equity',fmt(p.gross_equity_pct)+'%'],['Fees ($)',fmt(p.fees)],['Working orders',p.working],['Reserved ($)',fmt(p.reserved)]])+(p.rows.length?table(['Symbol','Qty','Market value','% gross','Mark'],p.rows.map(r=>[symbol(r),fmt(r.qty,0),fmt(r.market_value),fmt(r.concentration),r.mark_stale?'STALE / NOT CURRENT':'Current'])):'<p class="muted">No open paper positions.</p>');}
