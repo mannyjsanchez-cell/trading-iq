@@ -213,3 +213,6 @@ body.sheet-open { overflow: hidden; }
 .st-bar:not(.st-alertbar){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.st-bar>*{flex:0 0 auto}.st-group button{white-space:nowrap}.st-alertbar>#stAlerts{flex:1 1 100%}}
 @media(max-width:374px){.row2 #btnEnd{display:none}}
 @media(max-width:350px){.row1{gap:4px}.brand{font-size:14px}.badge{font-size:9px;padding:2px 4px;letter-spacing:0}.clock b{font-size:14px}.kill{padding:6px;font-size:13px}}
+/* Controls never leave the screen, whatever system font is used: the brand gives way first. */
+.row1>*,.row2>*{flex-shrink:0}.row1>.brand{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:400px){.row1{gap:4px}.badge{font-size:9px;padding:2px 5px;letter-spacing:0}.kill{padding:6px}.row2{gap:4px}.row2 button,.row2 select{padding:6px 5px;font-size:13px}.play{min-width:0}#speed{width:52px}.row2 #btnEnd{display:none}}

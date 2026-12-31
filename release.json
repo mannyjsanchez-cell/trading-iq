@@ -2,7 +2,7 @@
   "version": "0.7.0",
   "mode": "PAPER",
   "assets": {
-    "app.css": "8a5b28c172ea0904e3e2623ee358d022c4b4df071d165ef2abaab5c6434614e1",
+    "app.css": "1d06d19fc49ddf46d49395ca11ef7b1396bc75cf3467846ea19b2bd6f960f3cb",
     "app.js": "e8c937173d024d73a7fe4a01aa670055ce83f5b059cee6942ba96af02677a9e0",
     "backtest-worker.js": "b586953c0c37bd8c4bb77e4f92b3634cdd100414f10eef6b0af4d318e3bedb89",
     "data.js": "1f55af762f4e28bfa87b7e161e94301e476700df83788b8b210af05a89953ed0",

@@ -37,7 +37,7 @@ try{await delay(1200);browser=await chromium.launch({headless:true,...(exe?{exec
   await p.reload({waitUntil:'networkidle'});await go('chart');assert.equal(await drawings(),1);assert.equal(await p.locator('.st-chip').count(),2);
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'no sideways page scroll');
   const overflow=()=>p.evaluate(()=>[...document.querySelectorAll('#top button,#top select')].filter(b=>b.offsetParent&&(b.getBoundingClientRect().right>innerWidth||b.getBoundingClientRect().left<0)).map(b=>b.id));
-  assert.deepEqual(await overflow(),[],'every header control stays on screen');if(phone)for(const width of [320,360,375,430]){await p.setViewportSize({width,height:800});assert.deepEqual(await overflow(),[],'header at '+width);}
+  assert.deepEqual(await overflow(),[],'every header control stays on screen');if(phone)for(const width of [320,360,375,430]){await p.setViewportSize({width,height:800});assert.deepEqual(await overflow(),[],'header at '+width);await p.evaluate(()=>{document.querySelector('#top').style.letterSpacing='0.8px';});assert.deepEqual(await overflow(),[],'header with a wide font at '+width);await p.evaluate(()=>{document.querySelector('#top').style.letterSpacing='';});}
   const speed=await p.evaluate(()=>{const t=performance.now();for(let i=0;i<20;i++)document.querySelector('#btnStep').click();return (performance.now()-t)/20;});
   assert.deepEqual(errors,[]);console.log(`${name}: terminal checks passed, ${speed.toFixed(1)} ms per replay step`);await ctx.close();
  }
