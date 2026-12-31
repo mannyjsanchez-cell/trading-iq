@@ -25,7 +25,7 @@ vm.runInNewContext(files,sandbox);
 await caches.open('trading-iq-shell-old');await caches.open('unrelated-cache');
 async function lifecycle(name){let pending;listeners[name]({waitUntil(p){pending=p}});assert(pending);await pending;}
 await lifecycle('install');await lifecycle('activate');
-assert.deepEqual(await caches.keys(),['unrelated-cache','trading-iq-shell-v0.5.0']);assert.equal(claimed,1);
+assert.deepEqual(await caches.keys(),['unrelated-cache','trading-iq-shell-v0.6.0']);assert.equal(claimed,1);
 async function request(url,method='GET',mode='cors'){let result;listeners.fetch({request:{url,method,mode},respondWith(p){result=p}});return result===undefined?undefined:await result;}
 assert.equal(await request(origin+'/data/demo.json'),'cached:data/demo.json');
 assert.equal(await request(origin+'/','GET','navigate'),'cached:index.html');

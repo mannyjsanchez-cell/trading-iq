@@ -42,7 +42,7 @@
   <section id="v-watch" class="panel view on">
     <h2>Alerts <small id="alertCount"></small></h2>
     <div id="alerts" class="alerts"></div>
-    <h2>Ranked watchlist <small id="sigName">relative cumulative volume</small></h2>
+    <h2>Ranked watchlist <small id="sigName">relative cumulative volume</small></h2><div class="bar"><button id="openResearch" class="ghost" type="button">Research &amp; screeners</button></div>
     <div id="watch" class="list"></div>
   </section>
 
@@ -86,6 +86,22 @@
     </div>
     <div id="sub-about" class="sub hidden"></div>
   </section>
+  <section id="v-research" class="panel view">
+    <div class="research-head"><div><h2>Research workspace</h2><p class="muted small" id="researchSource">Waiting for replay data</p></div><span class="badge paper">PAPER</span></div>
+    <nav class="subtabs" id="researchTabs" aria-label="Research views"><button data-research="screen" class="on">Screener</button><button data-research="market">Market overview</button><button data-research="portfolio">Portfolio risk</button><button data-research="backtest">Backtest lab</button></nav>
+    <div id="r-screen" class="research-sub">
+      <p class="small muted">Filter the loaded replay at its current time. This does not change the alert rules or create orders.</p>
+      <div class="research-form"><label>Symbol or company<input id="rQuery" type="search" placeholder="Search loaded symbols"></label><label>Status<select id="rStatus"><option value="ALL">All</option><option value="OK">Eligible only</option><option value="ALERT">Alerted</option><option value="ISSUES">Data / risk flags</option></select></label><label>Minimum signal score<input id="rScore" type="number" step="0.1" placeholder="Any"></label><label>Minimum change (%)<input id="rChange" type="number" step="0.1" placeholder="Any"></label><label>Maximum price ($)<input id="rPrice" type="number" min="0.01" step="0.01" placeholder="Any"></label><label>Sort<select id="rSort"><option value="score">Signal score ↓</option><option value="change">Price change ↓</option><option value="price">Price ↑</option><option value="ticker">Ticker A–Z</option></select></label></div>
+      <div class="bar"><button type="button" id="rClear" class="ghost">Clear filters</button><button type="button" id="rSavePreset" class="ghost">Save filter preset</button><button type="button" id="rLoadPreset" class="ghost">Load preset</button><span id="rScreenStatus" class="muted small" role="status"></span></div><div id="rScreenRows" class="tablewrap"></div>
+    </div>
+    <div id="r-market" class="research-sub hidden"><p class="muted small">Replay-derived market breadth and movers, not an external live news or fundamental feed. Delayed, halted, and unqualified bars excluded from movers and breadth.</p><div id="rMarketStats"></div></div>
+    <div id="r-portfolio" class="research-sub hidden"><p class="muted small">Current simulated account, marked to last evaluated close. Stale or halted marks are flagged and may not be executable.</p><div id="rPortfolioStats"></div></div>
+    <div id="r-backtest" class="research-sub hidden"><p class="muted small">Test the built-in relative-volume rule on the loaded synthetic day, using a separate simulated account. Entry is at the next bar close; exits use a configurable hold period. No change to your session. One day does not establish strategy performance.</p>
+      <div class="research-form"><label>Relative volume threshold<input id="btThreshold" type="number" value="2" min="0.5" max="10" step="0.1"></label><label>Quantity (shares)<input id="btQuantity" type="number" value="100" min="1" max="5000" step="1"></label><label>Hold (minutes)<input id="btHold" type="number" value="10" min="1" max="120" step="1"></label><label>Starting cash ($)<input id="btCash" type="number" value="100000" min="1000" max="1000000" step="1000"></label><label>Slippage (bp)<input id="btSlip" type="number" value="2" min="0" max="100" step="0.1"></label><label>Commission ($/share)<input id="btComm" type="number" value="0.005" min="0" max="1" step="0.001"></label></div>
+      <p class="muted small">All orders use the existing simulated risk and liquidity rules, including a $1 minimum commission per fill. Remaining exposure at session end is marked, not assumed liquidated.</p>
+      <div class="bar"><button type="button" id="btRun" class="approve">Run backtest</button><button type="button" id="btCancel" class="ghost" disabled>Cancel</button><button type="button" id="btExport" class="ghost" disabled>Export evidence JSON</button></div><p id="btStatus" class="result" role="status"></p><div id="btResult"></div><canvas id="btEquity" class="hidden" aria-label="Simulated equity curve" role="img"></canvas>
+    </div>
+  </section>
 </main>
 
 <nav id="tabs" aria-label="Views">
@@ -93,6 +109,7 @@
   <button data-v="chart"><span class="ico">∿</span>Chart</button>
   <button data-v="ticket"><span class="ico">✎</span>Ticket</button>
   <button data-v="orders"><span class="ico">☰</span>Orders<b id="ordBadge" class="dot hidden"></b></button>
+  <button data-v="research"><span class="ico">⌕</span>Research</button>
 </nav>
 
 <footer class="foot">Free educational software. Paper trading only: no real orders. Not investment advice. Synthetic data is fictional; real data is fetched in your browser with your own key and never leaves it except to the provider. <a href="https://opensource.org/license/mit" rel="noopener">MIT licence</a>.</footer>
@@ -102,7 +119,7 @@
 <div id="dataModal" class="modal hidden" role="dialog" aria-modal="true"><div class="box">
   <div class="sheethead"><button type="button" class="back" data-close aria-label="Back to the replay">‹ Back</button><span class="sheettitle">Data</span><button type="button" class="x" data-close aria-label="Close">✕</button></div>
   <h3>Install Trading IQ</h3><button id="installApp" class="choice" type="button"><b>Install on this device</b><span>From this website — no app store required.</span></button><div id="installStatus" class="muted small" role="status"></div>
-  <h3>Session recovery</h3><p id="recoveryStatus" class="muted small" role="status">Checking synthetic session…</p><label class="inline"><input type="checkbox" id="keepSession"> Keep synthetic session after closing the app</label><div class="bar"><button type="button" id="exportSession" class="ghost">Export session</button><label class="ghost button filebtn">Import session<input id="importSession" type="file" accept=".json,application/json" hidden></label><button type="button" id="resetSession" class="ghost">Reset session</button></div>
+  <h3>Session recovery</h3><p id="recoveryStatus" class="muted small" role="status">Checking synthetic session…</p><label class="inline"><input type="checkbox" id="keepSession"> Keep synthetic session after closing the app</label><div class="bar"><button type="button" id="exportSession" class="ghost">Export session</button><button type="button" id="exportLegacySession" class="ghost hidden">Export v0.5 recovery backup</button><label class="ghost button filebtn">Import session<input id="importSession" type="file" accept=".json,application/json" hidden></label><button type="button" id="resetSession" class="ghost">Reset session</button></div>
   <h3>Choose a trading day to replay</h3>
   <div class="choices">
     <button class="choice" data-scn="demo"><b>Demo day</b><span>49 fictional symbols with a split, a halt, late and corrected bars, a Rule 201 drop. Instant, no key.</span></button>

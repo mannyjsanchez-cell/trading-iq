@@ -3,7 +3,7 @@
 // pre-trade risk checks, the paper fill simulator and an append-only SHA-256 hash-chained audit log.
 // Paper only: there is no broker connection anywhere in this code. Not investment advice.
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.6.0";
 
 // ------------------------------------------------------------------ SHA-256 (sync, UTF-8)
 const K = new Uint32Array([
@@ -527,7 +527,8 @@ export const STATUS_REASON = {
 };
 
 export class Engine {
-  constructor(scenarioJson, { user = "you", limits, sim, budgetMs = 200, scripted = {}, signalParams = {}, signal = null } = {}) {
+  constructor(scenarioJson, { user = "you", limits, sim, budgetMs = 200, scripted = {}, signalParams = {}, signal = null, auditVersion = VERSION } = {}) {
+    if (![VERSION, "0.5.0"].includes(auditVersion)) throw Error("Unsupported audit version");
     this.sc = scenarioJson.arrivals instanceof Map ? scenarioJson : loadScenario(scenarioJson);
     const sc = this.sc;
     this.user = user;
@@ -545,7 +546,7 @@ export class Engine {
     this.latest = {}; this.series = {}; for (const i of this.universe) this.series[i] = [];
     this.alerts = new Map(); this.alertOrder = []; this.rule201 = {}; this._last = {};
     this.inputs = [];                                        // every human input, for export / replay
-    this.audit.append("RUN_START", { app_version: VERSION, mode: "PAPER", runtime: "browser", scenario: sc.name, seed: sc.seed ?? null,
+    this.audit.append("RUN_START", { app_version: auditVersion, mode: "PAPER", runtime: "browser", scenario: sc.name, seed: sc.seed ?? null,
       session_date: sc.session_date, calendar_version: sc.calendar_version || cal.version, calendar_verified: !!sc.calendar_verified,
       data_digest: sc.data_digest || null, source: sc.source, signal: this.signal.name, signal_version: this.signal.version, signal_code_hash: this.signal.codeHash || null, signal_runtime: this.signal.custom ? "python (pyodide, in-browser)" : "javascript (built-in)",
       risk_limits: this.limits, sim_params: this.sim, universe_size: this.universe.length, market: sc.market || null }, -1, "run_start");

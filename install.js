@@ -14,7 +14,8 @@ btn?.addEventListener("click",async()=>{
 });
 if("serviceWorker" in navigator){
   navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).then(reg=>{
-    if(reg.waiting)set("Update available. Close all Trading IQ windows, then reopen.");
-    navigator.serviceWorker.ready.then(()=>{if(standalone())set("Installed. Synthetic replay is available offline.");});
+    const waiting=()=>{if(reg.waiting)set("Update available. Close all Trading IQ windows, then reopen online.");};
+    waiting();reg.addEventListener?.("updatefound",()=>{const w=reg.installing;w?.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)waiting();});});
+    navigator.serviceWorker.ready.then(()=>{if(standalone()&&!reg.waiting)set("Installed. Synthetic replay is available offline.");});
   }).catch(()=>set("Offline installation setup failed. Reopen online and retry; the trading workspace remains available."));
 }
