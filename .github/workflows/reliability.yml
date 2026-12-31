@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   reliability:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -27,6 +27,6 @@ jobs:
           python3 tests/test_policy.py
           node tests/parity.mjs
       - name: Install pinned browser test dependency
-        run: npm install --no-save --package-lock=false playwright@1.51.1 && npx playwright install --with-deps chromium
+        run: npm install --no-save --package-lock=false playwright@1.62.1 && npx playwright install --with-deps chromium
       - name: Mobile web app checks
         run: node tests/browser.mjs
