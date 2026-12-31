@@ -1,8 +1,7 @@
 // Trading IQ site UI. Everything runs in this browser tab: there is no Trading IQ server.
 import { Engine, cal, WORKING, verifyRecords, VERSION, riskCheck } from "./engine.js";
-import {journalKey,previousJournalKey,makeJournal,readJournal,restoreJournal,scenarioDigest} from "./journal.js";
+import {journalKey,makeJournal,readJournal,restoreJournal,scenarioDigest} from "./journal.js";
 import "./install.js";
-import {initResearch} from "./research-ui.js";
 import { PROVIDERS, keys, loadMarket, lastSession, etToday, DataError } from "./data.js";
 
 const $ = (id) => document.getElementById(id);
@@ -18,6 +17,7 @@ let sel = null, selAlert = null, view = "watch", sub = "blotter";
 let timer = null, playing = false, ticketDirty = false, side = "BUY", cursor = null;
 const cache = {};
 let journalDigest=null, lastCheckpoint="", recoveryBlocked=false;
+const previousJournalKey="tiq.synthetic.session.v0.5.backup";
 const optKey="tiq.synthetic.keep.v1";
 function storageRead(storage,key){try{return storage.getItem(key)}catch{return null}}
 function getSaved(){return storageRead(sessionStorage,journalKey)||storageRead(localStorage,journalKey)}
@@ -47,7 +47,7 @@ let custom = null;          // { code, name, version } when your own Python sign
 function start(json, signal = null, recovered=null) {
   stop();
   scn = json; journalDigest=json.source==="synthetic"&&!signal?scenarioDigest(json):null;lastCheckpoint="";
-  if(recovered){try{E=restoreJournal(recovered,json);if(readJournal(recovered).version!==VERSION){sessionStorage.setItem(previousJournalKey,recovered);if(storageRead(localStorage,optKey)==="yes")localStorage.setItem(previousJournalKey,recovered);}}catch(e){recoveryBlocked=true;E=new Engine(json);banner("Recovery failed; original journal retained. Use Reset or Import after reviewing it. "+e.message,true);}}else{E=new Engine(json,{user:"you",signal});}
+  if(recovered){try{E=restoreJournal(recovered,json);}catch(e){recoveryBlocked=true;E=new Engine(json);banner("Recovery failed; original journal retained. Use Reset or Import after reviewing it. "+e.message,true);}}else{E=new Engine(json,{user:"you",signal});}
   if(json.source!=="synthetic"||signal) {lastCheckpoint="";$("recoveryStatus").textContent="Real-data and custom-strategy sessions are not persisted; export audit before changing session.";}
   document.querySelector(".legend").classList.toggle("hidden", !!signal);
   $("sigName").textContent = signal ? `your signal: ${signal.name} v${signal.version} (Python)` : "relative cumulative volume";
@@ -96,8 +96,6 @@ function show(v) {
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => show(b.dataset.v)));
 const wide = () => window.matchMedia("(min-width: 1000px)").matches;
 const visible = (v) => wide() || view === v;
-const research=initResearch({getEngine:()=>E,getScenario:()=>scn,pick:iid=>{pick(iid,null,true);if(wide())$("v-chart").scrollIntoView({block:"start"});}});
-$("openResearch").onclick=()=>{if(wide()){$("v-research").scrollIntoView({block:"start"});research.render();}else show("research");};
 
 let lastOrders = 0;
 function render(force) {
@@ -110,7 +108,6 @@ function render(force) {
   const n = E.oms.orders.size;
   if (n > lastOrders && !visible("orders")) $("ordBadge").classList.remove("hidden");
   lastOrders = n;
-  if(visible("research"))research.render();
   checkpoint();
 }
 function renderTop() {
@@ -403,7 +400,7 @@ function renderAbout() {
     <li>Fill model: far touch + ${S.slippage_bps} bp, capped at displayed size; $${S.commission_per_share}/share (min $${S.min_commission}).</li></ul>
     <h3>Signal</h3><p class="small">Relative cumulative volume: today's volume so far ÷ the average volume by the same minute over the last 20 trading days. An alert fires once per symbol per day when it first crosses 2×. Symbols with fewer than 20 days of history show WARMUP; a missing bar pauses the symbol (STALE); late data shows the alert but disables the one-click order.</p>
     <h3>Privacy</h3><p class="small">No accounts, cookies, analytics or server. Keys stay in this tab unless you tick "remember", which saves them in this browser's local storage; "Forget saved keys" removes them.</p>
-    <p class="small muted">Trading IQ ${esc(VERSION)} · MIT licence.</p>`;
+    <p class="small muted">Trading IQ ${esc(E.audit.records[0].payload.app_version)} · MIT licence.</p>`;
 }
 $("sub-blotter").addEventListener("click", (e) => {
   const c = e.target.dataset.cancel, rp = e.target.dataset.replace;
