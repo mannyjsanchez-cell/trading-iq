@@ -1,8 +1,7 @@
 // Trading IQ site UI. Everything runs in this browser tab: there is no Trading IQ server.
 import { Engine, cal, WORKING, verifyRecords, VERSION, riskCheck } from "./engine.js";
-import {journalKey,previousJournalKey,makeJournal,readJournal,restoreJournal,scenarioDigest} from "./journal.js";
+import {journalKey,makeJournal,readJournal,restoreJournal,scenarioDigest} from "./journal.js";
 import "./install.js";
-import {initResearch} from "./research-ui.js";
 import { PROVIDERS, keys, loadMarket, lastSession, etToday, DataError } from "./data.js";
 
 const $ = (id) => document.getElementById(id);
@@ -18,6 +17,7 @@ let sel = null, selAlert = null, view = "watch", sub = "blotter";
 let timer = null, playing = false, ticketDirty = false, side = "BUY", cursor = null;
 const cache = {};
 let journalDigest=null, lastCheckpoint="", recoveryBlocked=false;
+const previousJournalKey="tiq.synthetic.session.v0.5.backup";
 const optKey="tiq.synthetic.keep.v1";
 function storageRead(storage,key){try{return storage.getItem(key)}catch{return null}}
 function getSaved(){return storageRead(sessionStorage,journalKey)||storageRead(localStorage,journalKey)}
@@ -41,31 +41,31 @@ async function loadSynthetic(name, recovered=null) {
     cache[name] = await r.json();
   }
   start(cache[name],null,recovered);
-  if(!recoveryBlocked)banner(recovered?"Synthetic session recovered and reconciled.":"");
+  if(recoveryBlocked)banner("Saved session is incompatible or could not be reconciled. Original retained; use Data to export, import a compatible backup, or explicitly reset. Replay locked until resolved.",true);else banner(recovered?"Synthetic session recovered and reconciled.":"");
 }
 let custom = null;          // { code, name, version } when your own Python signal is active
 function start(json, signal = null, recovered=null) {
   stop();
   scn = json; journalDigest=json.source==="synthetic"&&!signal?scenarioDigest(json):null;lastCheckpoint="";
-  if(recovered){try{E=restoreJournal(recovered,json);if(readJournal(recovered).version!==VERSION){sessionStorage.setItem(previousJournalKey,recovered);if(storageRead(localStorage,optKey)==="yes")localStorage.setItem(previousJournalKey,recovered);}}catch(e){recoveryBlocked=true;E=new Engine(json);banner("Recovery failed; original journal retained. Use Reset or Import after reviewing it. "+e.message,true);}}else{E=new Engine(json,{user:"you",signal});}
+  if(recovered){try{E=restoreJournal(recovered,json);}catch(e){recoveryBlocked=true;E=new Engine(json);banner("Recovery failed; original journal retained. Use Reset or Import after reviewing it. "+e.message,true);}}else{E=new Engine(json,{user:"you",signal});}
   if(json.source!=="synthetic"||signal) {lastCheckpoint="";$("recoveryStatus").textContent="Real-data and custom-strategy sessions are not persisted; export audit before changing session.";}
   document.querySelector(".legend").classList.toggle("hidden", !!signal);
   $("sigName").textContent = signal ? `your signal: ${signal.name} v${signal.version} (Python)` : "relative cumulative volume";
-  if (custom && !signal && !recovered && json.source==="synthetic") queueMicrotask(() => runCustom(custom.code, true));
+  if (!recoveryBlocked && custom && !signal && !recovered && json.source==="synthetic") queueMicrotask(() => runCustom(custom.code, true));
   sel = null; selAlert = null; ticketDirty = false; cursor = null;
   const real = json.source === "real";
   $("dataBadge").textContent = real ? "REAL DATA" : "SYNTHETIC";
   $("dataBadge").className = "badge " + (real ? "real" : "synth");
   $("dataBadge").title = real ? `${json.market.provider} · ${json.session_date}` : "All symbols and prices are fictional";
   document.title = `Trading IQ · ${real ? json.market.symbols.join(" ") + " " + json.session_date : json.name === "demo" ? "demo day" : "blueprint example"}`;
-  if (json.name === "reference" && !recovered) E.runToEnd();
+  if (json.name === "reference" && !recovered && !recoveryBlocked) E.runToEnd();
   render(true);
 }
 
 // ---------------------------------------------------------------- clock / transport
 function stop() { playing = false; clearInterval(timer); timer = null; if ($("btnPlay")) $("btnPlay").textContent = "▶ Play"; }
 function play() {
-  if (!E || E.closed) return;
+  if (!E || E.closed || recoveryBlocked) return;
   playing = true; $("btnPlay").textContent = "❚❚ Pause";
   const sp = Number($("speed").value);
   const per = sp >= 15 ? Math.round(sp / 10) : 1;
@@ -79,10 +79,10 @@ function play() {
   }, ms);
 }
 $("btnPlay").onclick = () => (playing ? stop() : play());
-$("btnStep").onclick = () => { stop(); E?.step(); render(); };
-$("btnEnd").onclick = () => { stop(); E?.runToEnd(); render(); };
+$("btnStep").onclick = () => { if(recoveryBlocked)return;stop(); E?.step(); render(); };
+$("btnEnd").onclick = () => { if(recoveryBlocked)return;stop(); E?.runToEnd(); render(); };
 $("speed").onchange = () => { if (playing) play(); };
-$("btnKill").onclick = () => { if (!E) return; E.submit("kill", { on: !E.kill_switch }); render(true); };
+$("btnKill").onclick = () => { if (!E||recoveryBlocked) return; E.submit("kill", { on: !E.kill_switch }); render(true); };
 
 // ---------------------------------------------------------------- views
 function show(v) {
@@ -96,8 +96,6 @@ function show(v) {
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => show(b.dataset.v)));
 const wide = () => window.matchMedia("(min-width: 1000px)").matches;
 const visible = (v) => wide() || view === v;
-const research=initResearch({getEngine:()=>E,getScenario:()=>scn,pick:iid=>{pick(iid,null,true);if(wide())$("v-chart").scrollIntoView({block:"start"});}});
-$("openResearch").onclick=()=>{if(wide()){$("v-research").scrollIntoView({block:"start"});research.render();}else show("research");};
 
 let lastOrders = 0;
 function render(force) {
@@ -110,7 +108,6 @@ function render(force) {
   const n = E.oms.orders.size;
   if (n > lastOrders && !visible("orders")) $("ordBadge").classList.remove("hidden");
   lastOrders = n;
-  if(visible("research"))research.render();
   checkpoint();
 }
 function renderTop() {
@@ -121,7 +118,8 @@ function renderTop() {
   $("feed").className = "feed" + (stale.size ? " bad" : "");
   $("btnKill").classList.toggle("on", E.kill_switch);
   $("btnKill").textContent = E.kill_switch ? "KILL ON" : "KILL";
-  $("btnPlay").disabled = $("btnStep").disabled = $("btnEnd").disabled = E.closed;
+  $("btnPlay").disabled = $("btnStep").disabled = $("btnEnd").disabled = E.closed||recoveryBlocked;
+  $("btnKill").disabled=recoveryBlocked;
   $("progress").firstElementChild.style.width = E.closed ? "100%" : `${Math.max(0, (t + 1) / E.nTicks * 100)}%`;
 }
 
@@ -324,12 +322,13 @@ function renderTicket() {
   $("tChecks").innerHTML = checks.map(([n, ok]) => `<span class="check ${ok ? "" : "fail"}">${ok ? "✓" : "✗"} ${esc(n)}</span>`).join("");
   const alertMode = a && a.state === "OPEN" && a.instrument_id === iid;
   $("tApprove").textContent = alertMode ? "Approve paper order from alert" : "Approve paper order";
-  $("tApprove").disabled = !!blocked || E.closed || E.tick < 0;
+  $("tApprove").disabled = recoveryBlocked || !!blocked || E.closed || E.tick < 0;
   $("tDismiss").classList.toggle("hidden", !alertMode);
 }
 ["tQty", "tType", "tPx"].forEach((id) => $(id).addEventListener("input", () => { ticketDirty = true; renderTicket(); }));
 $("tSym").addEventListener("change", () => { sel = $("tSym").value; selAlert = null; ticketDirty = false; prefill(); ticketDirty = true; render(); });
 $("tApprove").onclick = () => {
+  if(recoveryBlocked)return;
   const a = curAlert(), iid = $("tSym").value, type = $("tType").value, qty = Number($("tQty").value), px = $("tPx").value ? Number($("tPx").value) : null;
   const r = a && a.state === "OPEN" && a.instrument_id === iid
     ? E.submit("approve", { alert_key: a.key, edits: { qty, side, type, limit_price: type === "LMT" ? px : null, stop_price: type === "STP" ? px : null } })
@@ -401,7 +400,7 @@ function renderAbout() {
     <li>Fill model: far touch + ${S.slippage_bps} bp, capped at displayed size; $${S.commission_per_share}/share (min $${S.min_commission}).</li></ul>
     <h3>Signal</h3><p class="small">Relative cumulative volume: today's volume so far ÷ the average volume by the same minute over the last 20 trading days. An alert fires once per symbol per day when it first crosses 2×. Symbols with fewer than 20 days of history show WARMUP; a missing bar pauses the symbol (STALE); late data shows the alert but disables the one-click order.</p>
     <h3>Privacy</h3><p class="small">No accounts, cookies, analytics or server. Keys stay in this tab unless you tick "remember", which saves them in this browser's local storage; "Forget saved keys" removes them.</p>
-    <p class="small muted">Trading IQ ${esc(VERSION)} · MIT licence.</p>`;
+    <p class="small muted">Trading IQ ${esc(E.audit.records[0].payload.app_version)} · MIT licence.</p>`;
 }
 $("sub-blotter").addEventListener("click", (e) => {
   const c = e.target.dataset.cancel, rp = e.target.dataset.replace;
@@ -447,6 +446,10 @@ function banner(t, err) { $("banner").textContent = t; $("banner").className = "
 const RELAY = "tiq.relay.v1";
 function openData() {
   $("exportLegacySession").classList.toggle("hidden",!getLegacy());
+  $("exportSession").textContent=recoveryBlocked?"Export retained original journal":"Export session";
+  $("dLoad").disabled=$("openSignal").disabled=$("keepSession").disabled=recoveryBlocked;
+  document.querySelectorAll(".choice[data-scn]").forEach(b=>b.disabled=recoveryBlocked);
+  if(recoveryBlocked)$("recoveryStatus").textContent="Original journal retained; replay locked until import or reset.";
   $("dProvider").innerHTML = Object.entries(PROVIDERS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("");
   $("dProvider").value = localStorage.getItem("tiq.provider") || "alpaca";
   $("dDate").value = $("dDate").value || lastSession(etToday() > new Date().toISOString().slice(0, 10) ? etToday() : etToday());
@@ -551,9 +554,9 @@ const requested=new URLSearchParams(location.search).get("scenario");
 let recovered=getSaved(), initial=requested==="reference"?"reference":"demo";
 if(recovered){try{initial=readJournal(recovered).scenario;}catch(e){recoveryBlocked=true;banner("Saved session is incompatible or corrupt and has been retained. Reset explicitly to start again.",true);recovered=null;}}
 $("keepSession").checked=storageRead(localStorage,optKey)==="yes";
-$("keepSession").onchange=()=>{try{if($("keepSession").checked)localStorage.setItem(optKey,"yes");else{localStorage.removeItem(optKey);localStorage.removeItem(journalKey);localStorage.removeItem(previousJournalKey)}lastCheckpoint="";checkpoint();}catch(e){banner("Unable to change recovery settings: "+e.message,true)}};
+$("keepSession").onchange=()=>{if(recoveryBlocked)return;try{if($("keepSession").checked)localStorage.setItem(optKey,"yes");else{localStorage.removeItem(optKey);localStorage.removeItem(journalKey);localStorage.removeItem(previousJournalKey)}lastCheckpoint="";checkpoint();}catch(e){banner("Unable to change recovery settings: "+e.message,true)}};
 $("resetSession").onclick=()=>{if(!window.confirm("Reset simulated orders, positions, and the recovery journal? Export first if needed."))return;clearSaved();custom=null;loadSynthetic(scn?.name==="reference"?"reference":"demo").catch(e=>banner(e.message,true));};
-$("exportSession").onclick=()=>{try{const raw=makeJournal(E,scn,journalDigest);const url=URL.createObjectURL(new Blob([raw],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="trading-iq-synthetic-session.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}catch(e){banner(e.message,true)}};
+$("exportSession").onclick=()=>{try{const raw=recoveryBlocked?getSaved():makeJournal(E,scn,journalDigest);if(!raw)throw Error("No recovery journal available");const url=URL.createObjectURL(new Blob([raw],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="trading-iq-synthetic-session.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}catch(e){banner(e.message,true)}};
 $("exportLegacySession").onclick=()=>{const raw=getLegacy();if(!raw)return;const url=URL.createObjectURL(new Blob([raw],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="trading-iq-v0.5-recovery-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);};
 $("importSession").onchange=async()=>{const f=$("importSession").files[0];if(!f)return;try{if(f.size>2000000)throw Error("Journal too large");const raw=await f.text();const b=readJournal(raw);if(!window.confirm("Replace current synthetic session with imported journal?"))return;custom=null;recoveryBlocked=false;await loadSynthetic(b.scenario,raw);}catch(e){banner("Import rejected: "+e.message,true)}finally{$("importSession").value=""}};
 loadSynthetic(initial,recovered).catch((e) => banner(e.message, true));

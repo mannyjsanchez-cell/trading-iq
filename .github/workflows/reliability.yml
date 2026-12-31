@@ -1,7 +1,7 @@
-name: Trading IQ v0.6 reliability
+name: Trading IQ v0.5 reliability
 on:
   push:
-    branches: ['development/v0.6-research']
+    branches: ['development/v0.5-reliability']
   pull_request:
     branches: [main]
 permissions:
@@ -9,11 +9,9 @@ permissions:
 jobs:
   reliability:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 0
       - name: Release fingerprint
         run: |
           git rev-parse HEAD
@@ -29,12 +27,6 @@ jobs:
           python3 tests/test_policy.py
           node tests/parity.mjs
       - name: Install pinned browser test dependency
-        run: npm install --no-save --package-lock=false playwright@1.62.1 && npx playwright install --with-deps chromium webkit
+        run: npm install --no-save --package-lock=false playwright@1.62.1 && npx playwright install --with-deps chromium
       - name: Mobile web app checks
         run: node tests/browser.mjs
-      - name: Cross-engine mobile and release migration
-        run: |
-          export TIQ_BASELINE_DIR="$RUNNER_TEMP/tiq-v05"
-          mkdir -p "$TIQ_BASELINE_DIR"
-          git archive 06d69b2eba566302789648525df71d877c0e607d | tar -x -C "$TIQ_BASELINE_DIR"
-          node tests/mobile-v06.mjs
